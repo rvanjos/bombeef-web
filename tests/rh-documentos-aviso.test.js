@@ -14,7 +14,7 @@ test('sem vínculo/documento pendente retorna zero e identidade inválida não c
 });
 
 function fixture(){
- const elementos=[];const document={activeElement:null,body:{append(e){e.isConnected=true;}},createElement(tag){const e={tag,style:{},filhos:[],eventos:{},setAttribute(){},append(...x){this.filhos.push(...x);},remove(){this.isConnected=false;},showModal(){this.aberto=true;},focus(){document.activeElement=this;},addEventListener(n,fn){this.eventos[n]=fn;}};elementos.push(e);return e;}};
+ const elementos=[];const document={querySelector:()=>null,activeElement:null,body:{append(e){e.isConnected=true;}},createElement(tag){const e={tag,style:{},filhos:[],eventos:{},setAttribute(){},append(...x){this.filhos.push(...x);},remove(){this.isConnected=false;},showModal(){this.aberto=true;},focus(){document.activeElement=this;},addEventListener(n,fn){this.eventos[n]=fn;}};elementos.push(e);return e;}};
  const window={};vm.runInNewContext(fs.readFileSync(require.resolve('../public/js/rh-documentos-aviso'),'utf8'),{window,document,setTimeout:fn=>{fn();}});
  return {api:window.BBDocumentosAviso,document,dialogos:()=>elementos.filter(e=>e.tag==='dialog'&&e.isConnected),botao:txt=>elementos.findLast(e=>e.tag==='button'&&e.textContent===txt)};
 }
