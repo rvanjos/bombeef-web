@@ -116,7 +116,7 @@ module.exports = function (pool, app) {
   // Documentos trabalhistas são sensíveis: somente admin gerencia o conjunto.
   // Qualquer outro perfil, inclusive gestor operacional, acessa apenas o próprio vínculo.
   function gestorRH(req){ return req.user?.perfil==='admin'; }
-  function podePublicarDocumento(req){return gestorRH(req)||(['gestor','gerente_operacional'].includes(req.user?.perfil)&&req.user?.permissoes?.rh_documentos_publicar===true);}
+  function podePublicarDocumento(req){return gestorRH(req)||(req.user?.perfil==='gestor'&&req.user?.permissoes?.rh_documentos_publicar===true);}
   // BB-SSE-AUTOPUBLISH — avisa os outros modulos quando algo muda aqui.
   // Roda em todas as rotas, mas so publica em mutacao bem-sucedida.
   const _pub = (c, d) => { try { app?.locals?.ssePublish?.(c, d); } catch(_) {} };
@@ -313,8 +313,9 @@ module.exports = function (pool, app) {
   r.get('/documentos', async (req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
     try{
+      const exibirConfirmacoes=gestorRH(req)&&req.query.escopo!=='meu';
       let funcionarioId=null;
-      if(gestorRH(req)&&req.query.escopo!=='meu') funcionarioId=req.query.funcionario_id?Number(req.query.funcionario_id):null;
+      if(exibirConfirmacoes) funcionarioId=req.query.funcionario_id?Number(req.query.funcionario_id):null;
       else {
         const f=await funcionarioDoUsuario(req.user?.id,req.user?.lojaId);
         if(!f) return res.status(403).json({ok:false,erro:'Usuário não vinculado a funcionário'});
@@ -328,6 +329,21 @@ module.exports = function (pool, app) {
                CASE WHEN $1::int IS NULL AND d.abrangencia='geral' THEN
                  (SELECT count(*)::int FROM jsonb_each(d.recebimentos) r WHERE r.value->>'confirmado_em' IS NOT NULL)
                END AS total_confirmacoes,
+               ${exibirConfirmacoes ? `(
+                 SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                   'usuario_id',c.usuario_id,'usuario_nome',u.nome,'confirmado_em',c.confirmado_em
+                 ) ORDER BY c.confirmado_em,c.usuario_id),'[]'::jsonb)
+                 FROM (
+                   SELECT d.confirmado_por::text AS usuario_id,d.confirmado_em
+                   WHERE d.abrangencia='individual' AND d.confirmado_em IS NOT NULL
+                   UNION ALL
+                   SELECT r.value->>'confirmado_por',(r.value->>'confirmado_em')::timestamptz
+                   FROM jsonb_each(d.recebimentos) r
+                   WHERE d.abrangencia='geral' AND r.value->>'confirmado_em' IS NOT NULL
+                     AND ($1::int IS NULL OR r.key=$1::int::text)
+                 ) c
+                 LEFT JOIN usuarios u ON u.id=CASE WHEN c.usuario_id ~ '^[0-9]{1,10}$' THEN c.usuario_id::bigint END
+               )` : "'[]'::jsonb"} AS confirmacoes,
                f.nome AS funcionario_nome,f.cargo,
                CASE
                  WHEN d.abrangencia='geral' AND $1::int IS NULL THEN 'geral'
@@ -458,7 +474,9 @@ module.exports = function (pool, app) {
         UPDATE rh_documentos_funcionario
         SET visualizado_em=COALESCE(visualizado_em,NOW()),
             confirmado_em=COALESCE(confirmado_em,NOW()),
-            confirmado_por=$1,confirmacao_ip=$2,confirmacao_user_agent=$3
+            confirmado_por=CASE WHEN confirmado_em IS NULL THEN $1 ELSE confirmado_por END,
+            confirmacao_ip=CASE WHEN confirmado_em IS NULL THEN $2 ELSE confirmacao_ip END,
+            confirmacao_user_agent=CASE WHEN confirmado_em IS NULL THEN $3 ELSE confirmacao_user_agent END
         WHERE id=$4 AND funcionario_id=$5 AND status='ativo'
           AND (visualizado_em IS NOT NULL OR exige_confirmacao=false)
           AND loja_id=$6

@@ -2635,6 +2635,9 @@ function renderDocumentos(){
   el.innerHTML=itens.map(d=>{
     const data=new Date(d.publicado_em).toLocaleString('pt-BR');
     const comp=d.competencia?String(d.competencia).replace(/^(\d{4})-(\d{2})$/,'$2/$1'):'';
+    const confirmacoes=gestao&&Array.isArray(d.confirmacoes)?d.confirmacoes:[];
+    const horario=valor=>new Date(valor).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
+    const lista=confirmacoes.length?'<details style="margin-top:10px"><summary style="cursor:pointer;padding:8px 0;font-weight:600">Quem confirmou ('+confirmacoes.length+')</summary><ul style="padding-left:20px">'+confirmacoes.map(c=>'<li style="padding:5px 0;overflow-wrap:anywhere"><strong>'+textoDocumento(c.usuario_nome||(c.usuario_id?'Usuário #'+c.usuario_id:'Usuário não registrado'))+'</strong> · '+horario(c.confirmado_em)+'</li>').join('')+'</ul><small>Horário de Brasília</small></details>':'';
     const podeConfirmar=!gestao&&d.exige_confirmacao&&!d.confirmado_em&&!!d.visualizado_em;
     return '<article style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:13px 14px;margin-bottom:9px">'+
       '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">'+
@@ -2644,7 +2647,7 @@ function renderDocumentos(){
           '<div style="font-size:11px;color:var(--muted);margin-top:4px">'+(comp?'Competência '+textoDocumento(comp)+' · ':'')+data+' · '+Math.max(1,Math.round(Number(d.arquivo_tamanho||0)/1024))+' KB</div>'+
           (d.observacao?'<div style="font-size:11px;color:#475569;margin-top:5px">'+textoDocumento(d.observacao)+'</div>':'')+
           '<div style="font-size:11px;margin-top:7px">'+(d.recebimento_status==='geral'?(d.exige_confirmacao?Number(d.total_confirmacoes||0)+' confirmações de recebimento':'Sem exigência de confirmação'):(statusLabel[d.recebimento_status]||''))+
-            (d.confirmado_em?' · '+new Date(d.confirmado_em).toLocaleString('pt-BR'):'')+'</div>'+
+            (d.confirmado_em?' · '+horario(d.confirmado_em):'')+'</div>'+
         '</div>'+
         '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
           '<button class="btn btn-gray btn-sm" onclick="abrirArquivoDocumento('+d.id+')">👁️ Visualizar</button>'+
@@ -2652,6 +2655,7 @@ function renderDocumentos(){
           (gestao?'<button class="btn btn-gray btn-sm" onclick="arquivarDocumento('+d.id+')">🗄️ Arquivar</button>':'')+
         '</div>'+
       '</div>'+
+      lista+
       (!gestao&&d.exige_confirmacao&&!d.confirmado_em?'<div style="font-size:10px;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;border-radius:7px;padding:7px 8px;margin-top:9px">'+(d.visualizado_em?'Você já visualizou o documento. Confirme o recebimento quando estiver pronto.':'Abra o documento primeiro para liberar a confirmação de recebimento.')+' A confirmação não significa concordância com valores ou quitação.</div>':'')+
     '</article>';
   }).join('');
