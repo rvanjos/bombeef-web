@@ -6,7 +6,8 @@
     ['validade','🗓️','Validade','Consulte os vencimentos do estoque'],
     ['rh','📁','RH','Acesse documentos e lançamentos'],
     ['ponto','⏱️','Ponto','Registre e consulte suas batidas'],
-    ['retiradas','💸','Retiradas','Consulte e registre retiradas']
+    ['retiradas','💸','Retiradas','Consulte e registre retiradas'],
+    ['boletos','📄','Boletos','Consulte boletos e notas da loja']
   ];
   let convite=null;
   const porId=id=>document.getElementById(id);
@@ -32,7 +33,8 @@
   }
   function permitido(id,perfil){
     const tab=document.querySelector('.pnav-tab[data-tab="'+id+'"]');
-    return !!tab&&(tab.dataset.perfil||'').split(',').includes(perfil);
+    const perfis=(tab?.dataset.perfil||'').split(',');
+    return !!perfil&&(perfis.includes('*')||perfis.includes(perfil));
   }
   function abrir(usuario,navegar){
     if(!ativo)return;

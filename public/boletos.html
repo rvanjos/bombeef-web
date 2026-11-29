@@ -200,6 +200,9 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
 .bb-footer { display: none !important; }
 /* ─────────────────────────────────────────────────────────────────────────── */
 
+body:not(.pode-alterar-boletos) [data-boleto-escrita],
+body:not(.pode-alterar-boletos) [data-col="acoes"],
+body:not(.pode-alterar-boletos) .mob-acoes{display:none!important}
 </style>
 </head>
 <body>
@@ -235,9 +238,9 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
   <div id="bsec-lista">
   <!-- Toolbar -->
   <div class="toolbar">
-    <button class="btn btn-p" onclick="abrirModal()">＋ Novo Boleto</button>
-    <button class="btn btn-s" onclick="abrirImportXML()" title="Importar uma NF-e pelo arquivo XML">📄 Importar NF-e (XML)</button>
-    <button class="btn btn-s bb-desktop-only" onclick="abrirCentralImportacoes()">📥 Central de Importações</button>
+    <button data-boleto-escrita class="btn btn-p" onclick="abrirModal()">＋ Novo Boleto</button>
+    <button data-boleto-escrita class="btn btn-s" onclick="abrirImportXML()" title="Importar uma NF-e pelo arquivo XML">📄 Importar NF-e (XML)</button>
+    <button data-boleto-escrita class="btn btn-s bb-desktop-only" onclick="abrirCentralImportacoes()">📥 Central de Importações</button>
     <div class="search-wrap"><input type="text" id="busca" placeholder="Buscar fornecedor, NF..." oninput="filtrar()"></div>
     <select class="flt" id="flt-status" onchange="carregar()">
       <option value="todos" selected>Todos</option><option value="avencer">A Vencer</option>
@@ -267,7 +270,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
     <div class="empty" id="empty" style="display:none">
       <div class="empty-icon">📄</div>
       <p>Nenhum boleto encontrado</p>
-      <button class="btn btn-p" style="margin-top:12px" onclick="abrirModal()">＋ Adicionar Boleto</button>
+      <button data-boleto-escrita class="btn btn-p" style="margin-top:12px" onclick="abrirModal()">＋ Adicionar Boleto</button>
     </div>
     <!-- Cards mobile -->
     <div id="mob-cards-wrap" style="padding:10px"></div>
@@ -491,7 +494,10 @@ async function init() {
   carregar();
   carregarKPIs();
 }
-window.onBBReady = () => { init(); };
+window.onBBReady = usuario => {
+  document.body.classList.toggle('pode-alterar-boletos', ['admin','gestor','financeiro'].includes(usuario?.perfil));
+  init();
+};
 window.addEventListener('message', e => {
   if (e.data?.type !== 'bb_data_changed') return;
   const t = e.data.evento?.type;
@@ -773,9 +779,9 @@ function calSemana(idx){
         + '<span style="font-weight:700;font-family:monospace;font-size:14px">'+fmt.brl(b.valor)+'</span>'
         + '</div>'
         + '<div style="display:flex;gap:6px;margin-top:6px">'
-        + (b.status!=='pago'&&!b.dt_programado?'<button class="act-btn" onclick="programarBoleto('+b.dbId+')" style="flex:1;padding:5px;background:#7c3aed;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600">📅 Programar Pgto</button>':'')
-        + (b.dt_programado&&b.status!=='pago'?'<button class="act-btn" onclick="desprogramarBoleto('+b.dbId+')" style="flex:1;padding:5px;background:#f3f0ff;color:#5b21b6;border:1px solid #c4b5fd;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600">↩ Desfazer</button>':'')
-        + (b.status!=='pago'?'<button class="act-btn" onclick="abrirBaixa('+b.dbId+')" style="flex:1;padding:5px;background:var(--green);color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600">✅ Baixar</button>':'')
+        + (b.status!=='pago'&&!b.dt_programado?'<button data-boleto-escrita class="act-btn" onclick="programarBoleto('+b.dbId+')" style="flex:1;padding:5px;background:#7c3aed;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600">📅 Programar Pgto</button>':'')
+        + (b.dt_programado&&b.status!=='pago'?'<button data-boleto-escrita class="act-btn" onclick="desprogramarBoleto('+b.dbId+')" style="flex:1;padding:5px;background:#f3f0ff;color:#5b21b6;border:1px solid #c4b5fd;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600">↩ Desfazer</button>':'')
+        + (b.status!=='pago'?'<button data-boleto-escrita class="act-btn" onclick="abrirBaixa('+b.dbId+')" style="flex:1;padding:5px;background:var(--green);color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600">✅ Baixar</button>':'')
         + '</div>'
         + '</div>';
     });
@@ -822,8 +828,8 @@ async function calDia(dtStr){
         +'<span class="pill '+cl+'">'+st+'</span>'
         +'<span class="si-val">'+fmt.brl(b.valor)+'</span>'
         +'</div>'
-        +(b.status!=='pago'&&!b.dt_programado?'<button onclick="programarBoleto('+b.dbId+')" style="margin-top:5px;width:100%;padding:4px;background:#7c3aed;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:10px;font-weight:600">📅 Programar Pgto</button>':'')
-        +(b.dt_programado&&b.status!=='pago'?'<button onclick="desprogramarBoleto('+b.dbId+')" style="margin-top:5px;width:100%;padding:4px;background:#f3f0ff;color:#5b21b6;border:1px solid #c4b5fd;border-radius:5px;cursor:pointer;font-size:10px;font-weight:600">↩ Desfazer programação</button>':'')
+        +(b.status!=='pago'&&!b.dt_programado?'<button data-boleto-escrita onclick="programarBoleto('+b.dbId+')" style="margin-top:5px;width:100%;padding:4px;background:#7c3aed;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:10px;font-weight:600">📅 Programar Pgto</button>':'')
+        +(b.dt_programado&&b.status!=='pago'?'<button data-boleto-escrita onclick="desprogramarBoleto('+b.dbId+')" style="margin-top:5px;width:100%;padding:4px;background:#f3f0ff;color:#5b21b6;border:1px solid #c4b5fd;border-radius:5px;cursor:pointer;font-size:10px;font-weight:600">↩ Desfazer programação</button>':'')
         +'</div>';
     }).join('');
 }
@@ -927,11 +933,11 @@ function renderizar(lista){
             </span>
           </div>
           <div class="mob-acoes">
-            ${b.status!=='pago'&&!b.dt_programado ? `<button onclick="programarBoleto(${b.dbId})" style="background:#7c3aed;color:#fff;border:none;border-radius:5px;padding:5px 8px;font-size:11px;font-weight:600;cursor:pointer">📅 Programar</button>` : ''}
-            ${b.dt_programado&&b.status!=='pago' ? `<button onclick="desprogramarBoleto(${b.dbId})" style="background:#f3f0ff;color:#5b21b6;border:1px solid #c4b5fd;border-radius:5px;padding:5px 8px;font-size:11px;cursor:pointer">↩</button>` : ''}
-            ${b.status!=='pago' ? `<button class="mob-pagar" onclick="abrirBaixa(${b.dbId})">✅ Pagar</button>` : ''}
-            <button onclick="abrirModal(${b.dbId})">✏️ Editar</button>
-            <button onclick="excluir(${b.dbId})" style="color:var(--red-l)">🗑</button>
+            ${b.status!=='pago'&&!b.dt_programado ? `<button data-boleto-escrita onclick="programarBoleto(${b.dbId})" style="background:#7c3aed;color:#fff;border:none;border-radius:5px;padding:5px 8px;font-size:11px;font-weight:600;cursor:pointer">📅 Programar</button>` : ''}
+            ${b.dt_programado&&b.status!=='pago' ? `<button data-boleto-escrita onclick="desprogramarBoleto(${b.dbId})" style="background:#f3f0ff;color:#5b21b6;border:1px solid #c4b5fd;border-radius:5px;padding:5px 8px;font-size:11px;cursor:pointer">↩</button>` : ''}
+            ${b.status!=='pago' ? `<button data-boleto-escrita class="mob-pagar" onclick="abrirBaixa(${b.dbId})">✅ Pagar</button>` : ''}
+            <button data-boleto-escrita onclick="abrirModal(${b.dbId})">✏️ Editar</button>
+            <button data-boleto-escrita onclick="excluir(${b.dbId})" style="color:var(--red-l)">🗑</button>
           </div>
         </div>`;
       }).join('');
@@ -973,14 +979,14 @@ function renderizar(lista){
                <span title="${esc(b.extratLancamento||'Vinculado ao extrato')}" style="font-size:10px;background:#d4edda;color:#155724;padding:2px 6px;border-radius:4px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;cursor:help">
                  🔗 ${b.extratLancamento ? esc(b.extratLancamento.slice(0,25)+(b.extratLancamento.length>25?'…':'')) : 'Extrato vinculado'}
                </span>
-               <button class="act-btn" onclick="desvincularExtrato(${b.dbId})" title="Remover vínculo com extrato" style="color:var(--red-l);font-size:11px;padding:1px 5px">✕</button>
+               <button data-boleto-escrita class="act-btn" onclick="desvincularExtrato(${b.dbId})" title="Remover vínculo com extrato" style="color:var(--red-l);font-size:11px;padding:1px 5px">✕</button>
              </div>`
           : (!b.cartaoCredito ? `<span style="font-size:10px;color:var(--muted)">—</span>` : '')}
       </td>
       <td data-col="acoes">
-        ${b.status!=='pago'?`<button class="act-btn" onclick="abrirBaixa(${b.dbId})">✅ Pagar</button>`:''}
-        <button class="act-btn" onclick="abrirModal(${b.dbId})">✏️</button>
-        <button class="act-btn" onclick="excluir(${b.dbId})" style="color:var(--red-l)">🗑</button>
+        ${b.status!=='pago'?`<button data-boleto-escrita class="act-btn" onclick="abrirBaixa(${b.dbId})">✅ Pagar</button>`:''}
+        <button data-boleto-escrita class="act-btn" onclick="abrirModal(${b.dbId})">✏️</button>
+        <button data-boleto-escrita class="act-btn" onclick="excluir(${b.dbId})" style="color:var(--red-l)">🗑</button>
       </td>
     </tr>`;
   }).join('');
