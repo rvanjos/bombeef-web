@@ -17,13 +17,13 @@ test('modo instalado reaproveita as permissões do portal e só mostra os atalho
   const painel=mk(),nav=mk(),sem=mk(),caminhos=[],classes=[],registros=[];
   const els={'bb-app-modulos':painel,'bb-app-nav':nav,'bb-app-sem-acesso':sem};
   const window={location:{search:''},navigator:{standalone:true,serviceWorker:{register:async u=>registros.push(u)}},matchMedia:()=>({matches:false}),addEventListener(){}};
-  const document={readyState:'complete',documentElement:{classList:{add:c=>classes.push(c)}},getElementById:id=>els[id],querySelectorAll:()=>[],createElement:mk,querySelector:s=>({dataset:{perfil:s.includes('rh')||s.includes('ponto')?'operador,admin':'admin'}})};
+  const document={readyState:'complete',documentElement:{classList:{add:c=>classes.push(c)}},getElementById:id=>els[id],querySelectorAll:()=>[],createElement:mk,querySelector:s=>({dataset:{perfil:s.includes('boletos')?'*':s.includes('rh')||s.includes('ponto')?'operador,admin':'admin'}})};
   vm.runInNewContext(read('js/bom-beef-app.js'),{window,document,URLSearchParams});
   assert.deepEqual(classes,['bb-app']);assert.deepEqual(registros,['/bom-beef-sw.js']);
   window.BomBeefApp.abrir({perfil:'operador'},x=>caminhos.push(x));
-  assert.deepEqual(nav.children.map(x=>x.dataset.bbAppTab),['app-inicio','rh','ponto']);
-  painel.children[1].onclick();nav.children[0].onclick();
-  assert.deepEqual(caminhos,['app-inicio','ponto','app-inicio']);
+  assert.deepEqual(nav.children.map(x=>x.dataset.bbAppTab),['app-inicio','rh','ponto','boletos']);
+  painel.children[1].onclick();painel.children[2].onclick();nav.children[0].onclick();
+  assert.deepEqual(caminhos,['app-inicio','ponto','boletos','app-inicio']);
 });
 
 test('worker não intercepta dados, arquivos, módulos ou envios',async()=>{
