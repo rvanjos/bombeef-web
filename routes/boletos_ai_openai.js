@@ -9,12 +9,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 const r = express.Router();
 r.use(autenticar());
 
-function podeEscrever(req) {
-  return ['admin','gestor','financeiro'].includes(String(req.user?.perfil || '').toLowerCase());
-}
-
 r.post('/import-pdf', upload.single('arquivo'), async (req, res) => {
-  if (!podeEscrever(req)) return res.status(403).json({ ok:false, erro:'Seu perfil não pode importar boletos' });
   if (!req.file) return res.status(400).json({ ok:false, erro:'Arquivo não enviado' });
   try {
     const prompt = `Você é um sistema de extração de dados de boletos bancários brasileiros.
@@ -33,7 +28,6 @@ Se não houver dados suficientes, retorne {}. Não invente valores.`;
 });
 
 r.post('/nfe-extract-pdf', upload.single('arquivo'), async (req, res) => {
-  if (!podeEscrever(req)) return res.status(403).json({ ok:false, erro:'Seu perfil não pode importar documentos fiscais' });
   if (!req.file) return res.status(400).json({ok:false,erro:'Arquivo não enviado'});
   try {
     const prompt = `Você é um sistema de extração de dados de notas fiscais e boletos brasileiros.

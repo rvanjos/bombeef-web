@@ -239,7 +239,8 @@ body:not(.pode-alterar-boletos) .mob-acoes{display:none!important}
   <!-- Toolbar -->
   <div class="toolbar">
     <button data-boleto-escrita class="btn btn-p" onclick="abrirModal()">＋ Novo Boleto</button>
-    <button data-boleto-escrita class="btn btn-s" onclick="abrirImportXML()" title="Importar uma NF-e pelo arquivo XML">📄 Importar NF-e (XML)</button>
+    <button class="btn btn-s" onclick="abrirImportXML()" title="Importar uma NF-e pelo arquivo XML">📄 Importar NF-e (XML)</button>
+    <button class="btn btn-s" onclick="abrirImportPDF()">📎 Importar boleto (PDF)</button>
     <button data-boleto-escrita class="btn btn-s bb-desktop-only" onclick="abrirCentralImportacoes()">📥 Central de Importações</button>
     <div class="search-wrap"><input type="text" id="busca" placeholder="Buscar fornecedor, NF..." oninput="filtrar()"></div>
     <select class="flt" id="flt-status" onchange="carregar()">
@@ -1399,17 +1400,17 @@ async function processarPDF(inp){
   pdfPreview = d.preview;
   if(d.duplicata){ toast('⚠️ Boleto já cadastrado (código de barras duplicado)'); }
   document.getElementById('pdf-info').innerHTML = `
-    <b>Beneficiário:</b> ${d.preview.fornecedor}<br>
+    <b>Beneficiário:</b> ${esc(d.preview.fornecedor)}<br>
     <b>Vencimento:</b> ${fmt.date(d.preview.vencimento)}<br>
     <b>Valor:</b> ${fmt.brl(d.preview.valor)}<br>
-    ${d.preview.codigoBarras?`<b>Código:</b> <small>${d.preview.codigoBarras}</small>`:''}
+    ${d.preview.codigoBarras?`<b>Código:</b> <small>${esc(d.preview.codigoBarras)}</small>`:''}
     ${d.duplicata?'<br><span style="color:var(--orange)">⚠️ Possível duplicata!</span>':''}
   `;
   document.getElementById('pdf-form').innerHTML = `
-    <div class="fg"><label>Fornecedor</label><input id="pdf-forn" value="${d.preview.fornecedor}"></div>
+    <div class="fg"><label>Fornecedor</label><input id="pdf-forn" value="${esc(d.preview.fornecedor)}"></div>
     <div class="fg-row">
-      <div class="fg"><label>Vencimento</label><input type="date" id="pdf-venc" value="${d.preview.vencimento||''}"></div>
-      <div class="fg"><label>Valor</label><input type="number" id="pdf-val" value="${d.preview.valor||0}" step="0.01"></div>
+      <div class="fg"><label>Vencimento</label><input type="date" id="pdf-venc" value="${esc(d.preview.vencimento||'')}"></div>
+      <div class="fg"><label>Valor</label><input type="number" id="pdf-val" value="${esc(d.preview.valor||0)}" step="0.01"></div>
     </div>
     <div class="fg"><label>Plano DRE</label>
       <select id="pdf-plano">
@@ -1431,7 +1432,7 @@ async function confirmarPDF(){
     codigoBarras: pdfPreview?.codigoBarras||'',
     origem:       'pdf',
   };
-  const d = await api.post('/api/boletos', b);
+  const d = await api.post('/api/boletos/import-pdf/confirmar', b);
   if(d.ok){ toast('✅ Boleto importado!'); fecharPDF(); carregar(); carregarKPIs(); }
   else toast('Erro: '+d.erro);
 }

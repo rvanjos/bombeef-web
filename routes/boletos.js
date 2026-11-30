@@ -41,9 +41,11 @@ module.exports = function (pool, app) {
   const r = express.Router();
   r.use(autenticar());
 
-  // Escritas financeiras ficam restritas aos perfis operacionais autorizados.
+  // Importar cria registros; alterações/baixas de boletos continuam restritas.
+  const importacoes = new Set(['/import-xml','/import-xml/confirmar','/import-pdf','/import-pdf/confirmar','/nfe-extract-pdf']);
   r.use((req, res, next) => {
     const perfil = String(req.user?.perfil || '').toLowerCase();
+    if (req.method === 'POST' && importacoes.has(req.path.replace(/\/$/, '').toLowerCase())) return next();
     if (req.method !== 'GET' && !['admin', 'gestor', 'financeiro'].includes(perfil)) {
       return res.status(403).json({ ok: false, erro: 'Seu perfil não pode alterar boletos' });
     }
@@ -511,8 +513,7 @@ module.exports = function (pool, app) {
   });
 
   // ── POST / — cria boleto manual ────────────────────────────────────────────
-  r.post('/', autoPublish('boletos', 'boletos_atualizado'), async (req, res) => {
-    const b = req.body;
+  async function inserirBoleto(req, res, b) {
     if (!b.fornecedor && !b.produto) return res.status(400).json({ ok: false, erro: 'fornecedor ou produto obrigatório' });
     if (!Number.isFinite(Number(b.valor)) || Number(b.valor) <= 0) return res.status(400).json({ ok:false, erro:'Informe um valor maior que zero' });
     if (b.status && !['avencer','pago','vencido','cancelado'].includes(b.status)) return res.status(400).json({ ok:false, erro:'Status inválido' });
@@ -535,8 +536,8 @@ module.exports = function (pool, app) {
         INSERT INTO boletos
           (fornecedor,produto,dt_nota,nf,chave_nfe,parcela,total_parcelas,plano,
            vencimento,valor,status,dt_pagamento,observacao,origem,codigo_barras,
-           mes_competencia,mes_caixa,usuario_id,cartao_credito,atualizado_em)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,NOW())
+           mes_competencia,mes_caixa,usuario_id,cartao_credito,loja_id,atualizado_em)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,NOW())
         RETURNING id
       `, [
         b.fornecedor||null, b.produto||null, dtNota, b.nf||null, b.chaveNfe||b.chave_nfe||null,
@@ -544,13 +545,20 @@ module.exports = function (pool, app) {
         venc, parseFloat(b.valor)||0,
         b.status||'avencer', dtPag,
         b.obs||b.observacao||null, b.origem||'manual', b.codigoBarras||null,
-        mesComp, mesCaixa, req.user.id, b.cartaoCredito||null,
+        mesComp, mesCaixa, req.user.id, b.cartaoCredito||null, req.user.lojaId,
       ]);
       res.json({ ok: true, id: rows[0].id });
     } catch (e) {
       console.error('[boletos/POST]', e.message);
       res.status(500).json({ ok: false, erro: e.message });
     }
+  }
+
+  r.post('/', autoPublish('boletos', 'boletos_atualizado'), (req, res) =>
+    inserirBoleto(req, res, req.body));
+  r.post('/import-pdf/confirmar', autoPublish('boletos', 'boletos_atualizado'), (req, res) => {
+    const { fornecedor, vencimento, valor, plano, codigoBarras } = req.body || {};
+    return inserirBoleto(req, res, { fornecedor, vencimento, valor, plano, codigoBarras, origem:'pdf' });
   });
 
   // ── PUT /:id — atualiza boleto ─────────────────────────────────────────────
@@ -956,9 +964,12 @@ module.exports = function (pool, app) {
 
   // ── POST /import-xml/confirmar — salva as parcelas do preview ─────────────
   r.post('/import-xml/confirmar', autoPublish('boletos', 'boletos_atualizado'), async (req, res) => {
-    const { boletos = [] } = req.body;
-    if (!boletos.length) return res.status(400).json({ ok: false, erro: 'Nenhum boleto para salvar' });
+    const { boletos = [] } = req.body || {};
+    if (!Array.isArray(boletos) || !boletos.length) return res.status(400).json({ ok: false, erro: 'Nenhum boleto para salvar' });
 
+    if (boletos.some(b => !b || typeof b.fornecedor !== 'string' || !b.fornecedor.trim() || !Number.isFinite(Number(b.valor)) || Number(b.valor) <= 0)) {
+      return res.status(400).json({ok:false,erro:'Revise o fornecedor e o valor de todas as parcelas antes de importar'});
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -976,8 +987,8 @@ module.exports = function (pool, app) {
         const { rows } = await client.query(`
           INSERT INTO boletos
             (fornecedor,produto,dt_nota,nf,chave_nfe,parcela,total_parcelas,plano,
-             vencimento,valor,status,origem,mes_competencia,mes_caixa,usuario_id,atualizado_em)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10,'avencer','nfe',$11,$12,$13,NOW())
+             vencimento,valor,status,origem,mes_competencia,mes_caixa,usuario_id,loja_id,atualizado_em)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10,'avencer','nfe',$11,$12,$13,$14,NOW())
           RETURNING id
         `, [
           b.fornecedor||null, b.produto||null, dtNota, b.nf||null,
@@ -986,7 +997,7 @@ module.exports = function (pool, app) {
           b.plano||guessPlano(b.fornecedor),
           venc || dtNota || null,   // fallback: usa dtNota se vencimento for null
           parseFloat(b.valor)||0,
-          mesComp, mesCaixa, req.user.id,
+          mesComp, mesCaixa, req.user.id, req.user.lojaId,
         ]);
         ids.push(rows[0].id);
       }
