@@ -699,8 +699,9 @@ async function confirmar() {
   }
 
   if (!d.ok && d.confirmacao_necessaria && d.tipo==='intervalo_curto') {
+    const falta=duracaoPonto(d.segundos_faltantes ?? d.minutos_faltantes*60);
     const certo = window.confirm(
-      'Seu intervalo foi de '+d.intervalo_realizado_min+' minutos e ainda faltam '+d.minutos_faltantes+' minutos para completar '+d.intervalo_minimo_min+' minutos.\n\n'+
+      'Tempo restante para completar o intervalo de '+d.intervalo_minimo_min+' min: '+falta+'.\n\n'+
       'Tem certeza que deseja retornar agora? Cumpra o intervalo completo. Se já voltou ao trabalho, confirme o horário real: o intervalo reduzido seguirá para aprovação e pode gerar adicional.'
     );
     if (!certo) {
@@ -918,6 +919,19 @@ async function atualizarBadgeAprovacoesPonto(){
 }
 
 const aprovEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function duracaoPonto(segundos){
+  const min=Math.floor(segundos/60), seg=segundos%60;
+  return [min?min+' min':'',seg||!min?seg+' s':''].filter(Boolean).join(' ');
+}
+function detalheIntervaloAprovacao(x){
+  if(!x.saida_intervalo || !x.retorno_intervalo) return '🍽️ Intervalo não registrado: '+Number(x.intervalo_suprimido_min)+' min para revisar';
+  const previsto=Number(x.intervalo_previsto_min??60)*60;
+  const real=Math.max(0,(new Date(x.retorno_intervalo)-new Date(x.saida_intervalo))/1000);
+  const falta=Math.max(0,Math.ceil(previsto-real));
+  return falta
+    ? '🍽️ Intervalo abaixo do previsto: '+duracaoPonto(Math.floor(real))+' de '+duracaoPonto(previsto)+' (faltaram '+duracaoPonto(falta)+')'
+    : '🍽️ Pendência de intervalo registrada: '+Number(x.intervalo_suprimido_min)+' min para conferir';
+}
 async function abrirAprovacoesPonto(){
   const m=document.getElementById('m-aprov-ponto');
   m.classList.add('open');
@@ -934,19 +948,17 @@ async function abrirAprovacoesPonto(){
   document.getElementById('aprov-ponto-resumo').textContent=itens.length+' pendência(s)';
   lista.innerHTML=itens.length?itens.map(x=>{
     const extra=Number(x.extra_minutos||0), inter=Number(x.intervalo_suprimido_min||0);
-    const h=t=>t?new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}):'—';
+    const h=(t,segundos=false)=>t?new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',...(segundos?{second:'2-digit'}:{}),timeZone:'America/Sao_Paulo'}):'—';
     const previstos=(x.horario_entrada_previsto||'').slice(0,5)+'–'+(x.horario_saida_previsto||'').slice(0,5);
     const motivos=[];
     const hm=t=>t?Number(h(t).slice(0,2))*60+Number(h(t).slice(3,5)):null;
     const hp=s=>s?Number(String(s).slice(0,2))*60+Number(String(s).slice(3,5)):null;
     const entDif=(hm(x.entrada)!==null&&hp(x.horario_entrada_previsto)!==null)?hp(x.horario_entrada_previsto)-hm(x.entrada):0;
     const saiDif=(hm(x.saida)!==null&&hp(x.horario_saida_previsto)!==null)?hm(x.saida)-hp(x.horario_saida_previsto):0;
-    if(x.entrada_antecipada_motivo || (extra>0 && entDif>5)) motivos.push('🟢 Entrada antecipada: '+entDif+' min');
-    if(extra>0 && saiDif>5) motivos.push('🔴 Saída após horário: '+saiDif+' min');
-    if(extra && entDif<=5 && saiDif<=5) motivos.push('⏫ Excedente de jornada: '+extra+' min');
-    if(inter) motivos.push('🍽️ Intervalo/almoço: '+inter+' min');
+    if(x.entrada_antecipada_motivo || (extra>0 && entDif>5)) motivos.push('🟢 Entrada antecipada'+(entDif>0?': '+entDif+' min':''));
+    if(extra>0) motivos.push('⏫ Hora extra para aprovação: '+extra+' min'+(saiDif>5?' (saída '+saiDif+' min após o previsto)':''));
+    if(inter) motivos.push(detalheIntervaloAprovacao(x));
     if(x.almoco_corrido_confirmado && !(x.saida_intervalo&&x.retorno_intervalo)) motivos.push('🥪 Almoço corrido/sem marcação');
-    if(x.entrada_manual||x.saida_manual) motivos.push('✏️ Registro manual/ajustado');
     const justificativas=[
       x.almoco_corrido_justificativa?'<b>Justificativa do almoço:</b> '+aprovEsc(x.almoco_corrido_justificativa):'',
       x.entrada_antecipada_motivo?'<b>Motivo da entrada antecipada:</b> '+aprovEsc(x.entrada_antecipada_motivo):'',
@@ -961,11 +973,12 @@ async function abrirAprovacoesPonto(){
           '<div class="aprov-card-titulo"><strong>'+aprovEsc(x.funcionario_nome)+' · '+aprovEsc(String(x.data_ref).slice(0,10).split('-').reverse().join('/'))+'</strong><span>Previsto '+aprovEsc(previstos)+' · '+(x.jornada_prevista_horas??8)+'h</span></div>'+
           '<div class="aprov-batidas">'+
             '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Entrada</small><div style="font-weight:700">'+h(x.entrada)+'</div></div>'+
-            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Saída almoço</small><div style="font-weight:700">'+h(x.saida_intervalo)+'</div></div>'+
-            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Retorno</small><div style="font-weight:700">'+h(x.retorno_intervalo)+'</div></div>'+
+            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Saída almoço</small><div style="font-weight:700">'+h(x.saida_intervalo,inter>0)+'</div></div>'+
+            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Retorno</small><div style="font-weight:700">'+h(x.retorno_intervalo,inter>0)+'</div></div>'+
             '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Saída</small><div style="font-weight:700">'+h(x.saida)+'</div></div>'+
           '</div>'+
           '<div style="font-size:12px;margin-top:8px"><b>Por que está pendente:</b> '+(motivos.join(' · ')||'Conferência de jornada')+'</div>'+
+          (!extra||x.entrada_manual||x.saida_manual?'<div style="font-size:11px;color:var(--muted);margin-top:5px">'+[!extra?(x.saida?'Sem hora extra apurada.':'Jornada em andamento. A hora extra é apurada na saída.'):'',x.entrada_manual||x.saida_manual?'Registro manual/ajustado.':''].filter(Boolean).join(' ')+'</div>':'')+
           (justificativas?'<div style="font-size:11px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px;padding:7px 9px;margin-top:7px">'+justificativas+'</div>':'<div style="font-size:11px;color:#991b1b;margin-top:7px">⚠️ Sem justificativa informada pelo funcionário.</div>')+
           '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
             '<button onclick="recusarOcorrenciaPonto('+x.id+')" style="border:1px solid #fca5a5;background:#fff;color:#991b1b;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:11px">Recusar ocorrência sem alterar batidas</button>'+
