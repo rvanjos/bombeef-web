@@ -37,3 +37,13 @@ test('almoço completo passa sem aviso e batida repetida não sobrescreve',async
  const f=fixture({intervalo,duplicado:true});assert.equal((await f.chamar('retorno_intervalo')).code,409);
  assert.match(f.gravacoes[0].sql,/WHERE ponto_registros.retorno_intervalo IS NULL/);
 });
+test('almoço com diferença de segundos informa o tempo restante real',async()=>{
+ const f=fixture({intervalo:{saida_intervalo:'2026-12-03T11:50:21Z',intervalo_min:60}});
+ const r=await f.chamar('retorno_intervalo');
+ assert.equal(r.code,409);
+ assert.equal(r.body.segundos_faltantes,21);
+ assert.equal(f.gravacoes.length,0);
+ const html=fs.readFileSync(require.resolve('../public/ponto.html'),'utf8');
+ const detalhe=vm.runInNewContext(html.slice(html.indexOf('function duracaoPonto('),html.indexOf('async function abrirAprovacoesPonto('))+'\ndetalheIntervaloAprovacao');
+ assert.match(detalhe({saida_intervalo:'2026-12-03T11:50:21Z',retorno_intervalo:'2026-12-03T12:50:00Z',intervalo_previsto_min:60,intervalo_suprimido_min:1}),/59 min 39 s de 60 min \(faltaram 21 s\)/);
+});

@@ -487,7 +487,8 @@ module.exports = function(pool) {
         if(atual)aplicarDia(atual,await escalaDia(funcionario_id,req.user.lojaId,dataRef));
         if (!atual?.saida_intervalo) return res.status(409).json({ok:false,erro:"Registre a saída para o almoço antes do retorno. Se esqueceu, solicite a correção."});
         if (atual?.saida_intervalo) {
-          const realizado=Math.max(0,Math.floor((agora-new Date(atual.saida_intervalo))/60000));
+          const decorridoMs=Math.max(0,agora-new Date(atual.saida_intervalo));
+          const realizado=Math.floor(decorridoMs/60000);
           const minimo=Number(atual.intervalo_min??60);
           if (realizado < minimo) {
             if (req.body.confirmar_intervalo_curto !== true) {
@@ -498,6 +499,7 @@ module.exports = function(pool) {
                 intervalo_realizado_min:realizado,
                 intervalo_minimo_min:minimo,
                 minutos_faltantes:minimo-realizado,
+                segundos_faltantes:Math.ceil((minimo*60000-decorridoMs)/1000),
                 aviso:'Seu intervalo ainda não completou o tempo previsto. O período suprimido pode gerar pagamento adicional e ficará pendente de aprovação.'
               });
             }
