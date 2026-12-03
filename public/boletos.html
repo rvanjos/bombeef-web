@@ -238,7 +238,7 @@ body:not(.pode-alterar-boletos) .mob-acoes{display:none!important}
   <div id="bsec-lista">
   <!-- Toolbar -->
   <div class="toolbar">
-    <button data-boleto-escrita class="btn btn-p" onclick="abrirModal()">＋ Novo Boleto</button>
+    <button class="btn btn-p" onclick="abrirModal()">＋ Lançar boleto</button>
     <button class="btn btn-s" onclick="abrirImportXML()" title="Importar uma NF-e pelo arquivo XML">📄 Importar NF-e (XML)</button>
     <button class="btn btn-s" onclick="abrirImportPDF()">📎 Importar boleto (PDF)</button>
     <button data-boleto-escrita class="btn btn-s bb-desktop-only" onclick="abrirCentralImportacoes()">📥 Central de Importações</button>
@@ -271,7 +271,7 @@ body:not(.pode-alterar-boletos) .mob-acoes{display:none!important}
     <div class="empty" id="empty" style="display:none">
       <div class="empty-icon">📄</div>
       <p>Nenhum boleto encontrado</p>
-      <button data-boleto-escrita class="btn btn-p" style="margin-top:12px" onclick="abrirModal()">＋ Adicionar Boleto</button>
+      <button class="btn btn-p" style="margin-top:12px" onclick="abrirModal()">＋ Lançar boleto</button>
     </div>
     <!-- Cards mobile -->
     <div id="mob-cards-wrap" style="padding:10px"></div>
@@ -375,7 +375,7 @@ body:not(.pode-alterar-boletos) .mob-acoes{display:none!important}
     </div>
     <div class="modal-foot">
       <button class="btn btn-s" onclick="fecharModal()">Cancelar</button>
-      <button class="btn btn-p" onclick="salvar()">💾 Salvar</button>
+      <button id="btn-salvar-boleto" class="btn btn-p" onclick="salvar()">💾 Salvar</button>
     </div>
   </div>
 </div>
@@ -997,7 +997,7 @@ function renderizar(lista){
 // ── Modal CRUD ─────────────────────────────────────────────────────────────
 function abrirModal(dbId){
   _preencherSelectsCats(); // garante categorias atualizadas ao abrir modal
-  document.getElementById('modal-title').textContent = dbId ? 'Editar Boleto' : 'Novo Boleto';
+  document.getElementById('modal-title').textContent = dbId ? 'Editar Boleto' : 'Lançar boleto manualmente';
   const b = dbId ? boletos.find(x=>x.dbId===dbId) : null;
   document.getElementById('f-dbid').value  = b?.dbId||'';
   document.getElementById('f-forn').value  = b?.fornecedor||'';
@@ -1060,6 +1060,8 @@ function autoVencCartao(cartao) {
 }
 
 async function salvar(){
+  const botao = document.getElementById('btn-salvar-boleto');
+  if (botao.disabled) return;
   const dbId = document.getElementById('f-dbid').value;
   const body = {
     fornecedor: document.getElementById('f-forn').value.trim(),
@@ -1074,17 +1076,30 @@ async function salvar(){
     obs:            document.getElementById('f-obs').value,
     cartaoCredito:  document.getElementById('f-cartao').value,
   };
-  if(!body.fornecedor||!body.valor){ toast('Fornecedor e valor são obrigatórios'); return; }
+  if(!body.fornecedor||body.valor<=0||(!dbId&&!body.vencimento)){
+    toast(dbId ? 'Informe o fornecedor e um valor maior que zero' : 'Informe fornecedor, vencimento e valor maior que zero');
+    return;
+  }
   if (dbId) {
     const b = boletos.find(x => String(x.dbId) === String(dbId));
     const alterou = b && (b.vencimento !== body.vencimento || b.valor !== body.valor);
     if (alterou) setTimeout(() => toast('ℹ️ Vencimento/valor alterado — atualize "Boletos DB" no DRE.'), 300);
   }
-  let d = dbId
-    ? await api.put(`/api/boletos/${dbId}`, body)
-    : await api.post('/api/boletos', body);
-  if(!dbId && d.duplicataId && confirm('Já existe um boleto semelhante. Deseja cadastrar mesmo assim?')) {
-    d = await api.post('/api/boletos', {...body, permitirDuplicado:true});
+  let d;
+  botao.disabled = true;
+  try {
+    d = dbId
+      ? await api.put(`/api/boletos/${dbId}`, body)
+      : await api.post('/api/boletos/manual', body);
+    if(!dbId && d.duplicataId && document.body.classList.contains('pode-alterar-boletos') &&
+        confirm('Já existe um boleto semelhante. Deseja cadastrar mesmo assim?')) {
+      d = await api.post('/api/boletos/manual', {...body, permitirDuplicado:true});
+    }
+  } catch {
+    toast('Não foi possível salvar. Confira a lista antes de tentar novamente.');
+    return;
+  } finally {
+    botao.disabled = false;
   }
   if(!d.ok){ toast('Erro: '+d.erro); return; }
   toast(dbId ? '✅ Boleto atualizado!' : '✅ Boleto criado!');
@@ -1167,13 +1182,14 @@ async function _abrirModalParcelas(base) {
       const venc = document.getElementById(`_parc-venc-${idx}`)?.value;
       const val  = parseFloat(document.getElementById(`_parc-val-${idx}`)?.value) || base.valor;
       if (!venc) { erros++; continue; }
-      const res = await api.post('/api/boletos', { ...base, parcela: p, vencimento: venc, valor: val });
+      const res = await api.post('/api/boletos/manual', { ...base, parcela: p, vencimento: venc, valor: val });
       res.ok ? ok++ : erros++;
     }
     document.body.removeChild(overlay);
     toast(erros === 0
       ? `✅ ${ok} parcela(s) criada(s)!`
       : `✅ ${ok} criada(s) · ⚠️ ${erros} com erro`);
+    carregar(); carregarKPIs();
   };
 }
 
