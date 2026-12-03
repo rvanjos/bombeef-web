@@ -690,6 +690,7 @@ module.exports = function(pool) {
          WHERE p.funcionario_id=$1 AND p.data_ref=$2`,
         [req.params.funcionario_id, dataRef]
       );
+      if(rows[0]) aplicarDia(rows[0],await escalaDia(req.params.funcionario_id,req.user.lojaId,dataRef));
       res.json({ ok:true, data: rows[0] || null, data_ref: dataRef });
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });

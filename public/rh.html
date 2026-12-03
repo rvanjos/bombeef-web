@@ -271,6 +271,7 @@ main{padding:16px;background:#f8f6f3}
 </style></head>
 <body>
 <script src="/js/api.js"></script>
+<script src="/js/ponto-horas.js?v=1"></script>
 <script>if(window.self!==window.top)document.documentElement.classList.add('is-embedded');</script>
 <div class="ph">
   <div class="ph-identity">
@@ -491,7 +492,7 @@ main{padding:16px;background:#f8f6f3}
     <div class="rh-table-card">
       <div class="rh-table-scroll">
         <table id="tbl-ponto">
-          <thead><tr><th>Data</th><th>Funcionário</th><th>Entrada</th><th>Saída Int.</th><th>Retorno</th><th>Saída</th><th>Horas</th><th>Situação</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Data</th><th>Funcionário</th><th>Entrada</th><th>Saída Int.</th><th>Retorno</th><th>Saída</th><th>Horas apuradas</th><th>Situação</th><th>Ações</th></tr></thead>
           <tbody id="tbody-ponto"></tbody>
         </table>
       </div>
@@ -2548,8 +2549,8 @@ async function carregarPonto(){
   renderKPIsPonto();
 }
 function fmtHoraTs(ts){if(!ts)return'<span style="color:#ccc">—</span>';return`<span style="font-family:monospace;font-weight:600">${new Date(ts).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'})}</span>`;}
-function calcHorasTrab(p){if(!p.entrada||!p.saida)return null;const ms=new Date(p.saida)-new Date(p.entrada),intMs=p.saida_intervalo&&p.retorno_intervalo?new Date(p.retorno_intervalo)-new Date(p.saida_intervalo):0;return Math.max(0,(ms-intMs)/3600000);}
-function fmtHorasPonto(h){if(h===null||h===undefined)return'—';return`${Math.floor(h)}h${String(Math.round((h%1)*60)).padStart(2,'0')}`;}
+function calcHorasTrab(p){return PontoHoras.apurado(p,p.jornada_horas??8);}
+function fmtHorasPonto(h){return PontoHoras.formatar(h===null?null:Math.round(h*60));}
 function situacaoPonto(p){
   if(!p.entrada)return{tipo:'sem_entrada',html:'<span class="ponto-status" style="background:#fee2e2;color:#991b1b">● Sem entrada</span>'};
   if(!p.saida)return{tipo:'incompleto',html:'<span class="ponto-status" style="background:#fee2e2;color:#991b1b">⚠ Incompleto</span>'};
@@ -2571,11 +2572,11 @@ function renderTabelaPonto(){
   const filtro=document.getElementById('pt-status')?.value||'';
   const dados=filtro?_pontoRegistros.filter(p=>situacaoPonto(p).tipo===filtro):_pontoRegistros;
   if(!dados.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--muted)">Nenhum registro encontrado para os filtros selecionados.</td></tr>';return;}
-  tb.innerHTML=dados.map(p=>{const t=calcHorasTrab(p),sit=situacaoPonto(p),dt=p.data_ref?p.data_ref.slice(0,10).split('-').reverse().join('/'):'—',man=(p.entrada_manual||p.saida_manual)?'<span class="ponto-manual" title="Registro ajustado manualmente">✏ manual</span>':'';const cls=sit.tipo==='incompleto'||sit.tipo==='sem_entrada'?'ponto-row-incompleto':(sit.tipo==='atraso'?'ponto-row-ocorrencia':'');return`<tr class="${cls}" style="border-bottom:1px solid #f1ede8"><td>${dt}</td><td><strong>${p.func_nome||'—'}</strong>${man}</td><td style="text-align:center">${fmtHoraTs(p.entrada)}</td><td style="text-align:center">${fmtHoraTs(p.saida_intervalo)}</td><td style="text-align:center">${fmtHoraTs(p.retorno_intervalo)}</td><td style="text-align:center">${fmtHoraTs(p.saida)}</td><td class="ponto-hours" style="text-align:center">${t!==null?fmtHorasPonto(t):'—'}</td><td style="text-align:center">${sit.html}</td><td style="text-align:center"><button class="btn btn-gray btn-sm" onclick="abrirAjustePonto(${p.id})" title="Revisar registro">✏️</button></td></tr>`;}).join('');
+  tb.innerHTML=dados.map(p=>{const t=calcHorasTrab(p),sit=situacaoPonto(p),dt=p.data_ref?p.data_ref.slice(0,10).split('-').reverse().join('/'):'—',man=(p.entrada_manual||p.saida_manual)?'<span class="ponto-manual" title="Registro ajustado manualmente">✏ manual</span>':'';const cls=sit.tipo==='incompleto'||sit.tipo==='sem_entrada'?'ponto-row-incompleto':(sit.tipo==='atraso'?'ponto-row-ocorrencia':'');return`<tr class="${cls}" style="border-bottom:1px solid #f1ede8"><td>${dt}</td><td><strong>${p.func_nome||'—'}</strong>${man}</td><td style="text-align:center">${fmtHoraTs(p.entrada)}</td><td style="text-align:center">${fmtHoraTs(p.saida_intervalo)}</td><td style="text-align:center">${fmtHoraTs(p.retorno_intervalo)}</td><td style="text-align:center">${fmtHoraTs(p.saida)}</td><td class="ponto-hours" style="text-align:center">${PontoHoras.formatar(t)}${t!==null&&t!==PontoHoras.registrado(p)?'<br><small>Pelas batidas: '+PontoHoras.formatar(PontoHoras.registrado(p))+'</small>':''}</td><td style="text-align:center">${sit.html}</td><td style="text-align:center"><button class="btn btn-gray btn-sm" onclick="abrirAjustePonto(${p.id})" title="Revisar registro">✏️</button></td></tr>`;}).join('');
 }
 function renderKPIsPonto(){
   const completos=_pontoRegistros.filter(p=>p.entrada&&p.saida),semEntrada=_pontoRegistros.filter(p=>!p.entrada).length,incompletos=_pontoRegistros.filter(p=>p.entrada&&!p.saida).length,atrasos=_pontoRegistros.filter(p=>situacaoPonto(p).tipo==='atraso').length,extras=_pontoRegistros.filter(p=>situacaoPonto(p).tipo==='extra').length,totalHoras=completos.reduce((s,p)=>s+(calcHorasTrab(p)||0),0),el=document.getElementById('pt-kpis');
-  if(el)el.innerHTML=[{l:'Jornadas completas',v:completos.length,c:'#166534',b:'#dcfce7'},{l:'Total trabalhado',v:fmtHorasPonto(totalHoras),c:'#1e40af',b:'#dbeafe'},{l:'Atrasos',v:atrasos,c:'#92400e',b:'#fef3c7'},{l:'Horas extras',v:extras,c:'#166534',b:'#f0fdf4'},{l:'Incompletos',v:incompletos,c:'#991b1b',b:'#fee2e2'},{l:'Sem entrada',v:semEntrada,c:'#991b1b',b:'#fff4f4'}].map(k=>`<div style="background:${k.b};border:1px solid var(--border);border-radius:9px;padding:11px 13px"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:${k.c};font-weight:700;margin-bottom:4px">${k.l}</div><div style="font-size:20px;font-weight:700;color:${k.c};font-family:'DM Mono',monospace">${k.v}</div></div>`).join('');
+  if(el)el.innerHTML=[{l:'Jornadas completas',v:completos.length,c:'#166534',b:'#dcfce7'},{l:'Total apurado',v:PontoHoras.formatar(totalHoras),c:'#1e40af',b:'#dbeafe'},{l:'Atrasos',v:atrasos,c:'#92400e',b:'#fef3c7'},{l:'Horas extras',v:extras,c:'#166534',b:'#f0fdf4'},{l:'Incompletos',v:incompletos,c:'#991b1b',b:'#fee2e2'},{l:'Sem entrada',v:semEntrada,c:'#991b1b',b:'#fff4f4'}].map(k=>`<div style="background:${k.b};border:1px solid var(--border);border-radius:9px;padding:11px 13px"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:${k.c};font-weight:700;margin-bottom:4px">${k.l}</div><div style="font-size:20px;font-weight:700;color:${k.c};font-family:'DM Mono',monospace">${k.v}</div></div>`).join('');
 }
 function abrirAjustePonto(id){document.getElementById('aj-id').value=id||'';if(id){const p=_pontoRegistros.find(x=>x.id===id);if(p){document.getElementById('aj-func').value=p.funcionario_id;document.getElementById('aj-data').value=p.data_ref?.slice(0,10)||'';const fT=ts=>ts?new Date(ts).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'';document.getElementById('aj-entrada').value=fT(p.entrada);document.getElementById('aj-saidaint').value=fT(p.saida_intervalo);document.getElementById('aj-retorno').value=fT(p.retorno_intervalo);document.getElementById('aj-saida').value=fT(p.saida);document.getElementById('aj-just').value=p.justificativa||'';document.getElementById('aj-status').value=p.status||'ajustado';}}else{['aj-entrada','aj-saidaint','aj-retorno','aj-saida','aj-just'].forEach(i=>document.getElementById(i).value='');document.getElementById('aj-func').value='';document.getElementById('aj-status').value='ajustado';document.getElementById('aj-data').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}document.getElementById('m-ponto-ajuste').classList.add('open');}
 async function salvarAjustePonto(){const id=document.getElementById('aj-id').value,fi=document.getElementById('aj-func').value,dt=document.getElementById('aj-data').value;if(!fi||!dt){toast('Selecione funcionário e data');return;}const tS=(t,d)=>t?`${d}T${t}:00`:null,body={funcionario_id:fi,data_ref:dt,entrada:tS(document.getElementById('aj-entrada').value,dt),saida_intervalo:tS(document.getElementById('aj-saidaint').value,dt),retorno_intervalo:tS(document.getElementById('aj-retorno').value,dt),saida:tS(document.getElementById('aj-saida').value,dt),justificativa:document.getElementById('aj-just').value,status:document.getElementById('aj-status').value};const d=id?await put(`/api/ponto/registros/${id}`,body):await post('/api/ponto/registros',body);if(!d.ok){toast('❌ '+d.erro);return;}toast('✅ Ponto ajustado!');document.getElementById('m-ponto-ajuste').classList.remove('open');carregarPonto();}
@@ -2903,7 +2904,7 @@ async function exportarPonto(){
     const jornadas=new Map((func.jornadas_dia||[]).map(j=>[Number(j.dia_semana),j]));
     const calendario=new Map((func.calendario_jornada||[]).map(j=>[j.data,j]));
     const folgas=(func.dias_folga||[]).map(v=>String(v).toLowerCase());
-    let totalPrevisto=0,totalTrabalhado=0,totalExtra=0,totalDesconto=0,almocosCorridos=0,ausencias=0,incompletos=0;
+    let totalPrevisto=0,totalApurado=0,totalExtra=0,totalDesconto=0,almocosCorridos=0,ausencias=0,incompletos=0;
     const linhas=[];
 
     for(let dia=1;dia<=limite;dia++){
@@ -2920,18 +2921,16 @@ async function exportarPonto(){
       if(ausencia&&!registro){
         ocorrencia=ausLabel;
       }else if(registro?.entrada&&registro?.saida){
-        trabalhadoMin=Math.max(0,Math.round((new Date(registro.saida)-new Date(registro.entrada))/60000));
-        if(registro.saida_intervalo&&registro.retorno_intervalo){
-          trabalhadoMin-=Math.max(0,Math.round((new Date(registro.retorno_intervalo)-new Date(registro.saida_intervalo))/60000));
-        }else if(!registro.saida_intervalo&&!registro.retorno_intervalo&&!folga){
+        trabalhadoMin=PontoHoras.registrado(registro);
+        if(!registro.saida_intervalo&&!registro.retorno_intervalo&&!folga){
           ocorrencia='Almoço corrido';
           almocosCorridos++;
-        }else{
+        }else if(!(registro.saida_intervalo&&registro.retorno_intervalo)&&(!folga||registro.saida_intervalo||registro.retorno_intervalo)){
           ocorrencia='Intervalo incompleto';
           incompletos++;
         }
         const saldo=trabalhadoMin-previstoMin;
-        extraMin=registro.aprovacao_status==='aprovado'?Math.max(0,Number(registro.extra_minutos||0)):0;
+        extraMin=PontoHoras.extraAprovada(registro);
         descontoMin=saldo<0?Math.abs(saldo):0;
         if(folga&&!registro.troca_folga&&trabalhadoMin>15)ocorrencia='Trabalho em folga';
         if(Number(registro.extra_minutos||0)>0)ocorrencia+=' · '+(registro.aprovacao_status==='aprovado'?'Extra aprovada':registro.aprovacao_status==='rejeitado'?'Ocorrência recusada':'Excedente pendente de aprovação');
@@ -2945,15 +2944,16 @@ async function exportarPonto(){
       }
 
       totalPrevisto+=previstoMin;
-      totalTrabalhado+=trabalhadoMin;
+      const apuradoMin=registro?.entrada&&registro?.saida?PontoHoras.apurado(registro,jornadaHoras,trabalhadoMin):0;
+      totalApurado+=apuradoMin;
       totalExtra+=extraMin;
       totalDesconto+=descontoMin;
       if(folga&&!registro)continue;
       const jornadaTexto=folga?'Folga':`${(jornadaDia?.horario_entrada||func.horario_entrada||'08:00').slice(0,5)}–${(jornadaDia?.horario_saida||func.horario_saida||'18:00').slice(0,5)}`;
-      linhas.push(`<tr><td>${String(dia).padStart(2,'0')}/${String(mes).padStart(2,'0')}</td><td>${diasSemana[semana]}</td><td>${jornadaTexto}</td><td>${hora(registro?.entrada)}</td><td>${hora(registro?.saida_intervalo)}</td><td>${hora(registro?.retorno_intervalo)}</td><td>${hora(registro?.saida)}</td><td>${minutos(trabalhadoMin)}</td><td class="positivo">${extraMin?minutos(extraMin):'—'}</td><td class="negativo">${descontoMin?minutos(descontoMin):'—'}</td><td>${esc(registro?.justificativa||ocorrencia)}</td></tr>`);
+      linhas.push(`<tr><td>${String(dia).padStart(2,'0')}/${String(mes).padStart(2,'0')}</td><td>${diasSemana[semana]}</td><td>${jornadaTexto}</td><td>${hora(registro?.entrada)}</td><td>${hora(registro?.saida_intervalo)}</td><td>${hora(registro?.retorno_intervalo)}</td><td>${hora(registro?.saida)}</td><td>${minutos(apuradoMin)}${trabalhadoMin!==apuradoMin?'<br><small>Batidas: '+minutos(trabalhadoMin)+'</small>':''}</td><td class="positivo">${extraMin?minutos(extraMin):'—'}</td><td class="negativo">${descontoMin?minutos(descontoMin):'—'}</td><td>${esc(registro?.justificativa||ocorrencia)}</td></tr>`);
     }
     const saldo=totalExtra-totalDesconto;
-    return `<section class="cartao"><header><div><div class="marca">BOM BEEF · CARTÃO PONTO</div><h1>${esc(func.nome)}</h1><p>${esc(func.cargo||'Funcionário')} · ${meses[mes]} de ${ano}</p></div><div class="assinatura">Assinatura do funcionário</div></header><div class="resumo"><div><span>Previstas</span><b>${minutos(totalPrevisto)}</b></div><div><span>Trabalhadas</span><b>${minutos(totalTrabalhado)}</b></div><div class="ok"><span>Horas extras</span><b>${minutos(totalExtra)}</b></div><div class="erro"><span>Horas não trabalhadas</span><b>${minutos(totalDesconto)}</b></div><div><span>Saldo</span><b class="${saldo<0?'negativo':'positivo'}">${saldo<0?'-':'+'}${minutos(Math.abs(saldo))}</b></div></div><table><thead><tr><th>Data</th><th>Dia</th><th>Jornada</th><th>Entrada</th><th>Saída int.</th><th>Retorno</th><th>Saída</th><th>Trabalhadas</th><th>Extra</th><th>Desconto</th><th>Ocorrência</th></tr></thead><tbody>${linhas.join('')}</tbody></table><footer>Almoço corrido: ${almocosCorridos} · Sem marcação: ${ausencias} · Incompletos: ${incompletos} · Hora extra considerada somente quando o excedente diário ultrapassa 30 minutos.</footer></section>`;
+    return `<section class="cartao"><header><div><div class="marca">BOM BEEF · CARTÃO PONTO</div><h1>${esc(func.nome)}</h1><p>${esc(func.cargo||'Funcionário')} · ${meses[mes]} de ${ano}</p></div><div class="assinatura">Assinatura do funcionário</div></header><div class="resumo"><div><span>Previstas</span><b>${minutos(totalPrevisto)}</b></div><div><span>Apuradas</span><b>${minutos(totalApurado)}</b></div><div class="ok"><span>Horas extras</span><b>${minutos(totalExtra)}</b></div><div class="erro"><span>Horas não trabalhadas</span><b>${minutos(totalDesconto)}</b></div><div><span>Saldo</span><b class="${saldo<0?'negativo':'positivo'}">${saldo<0?'-':'+'}${minutos(Math.abs(saldo))}</b></div></div><table><thead><tr><th>Data</th><th>Dia</th><th>Jornada</th><th>Entrada</th><th>Saída int.</th><th>Retorno</th><th>Saída</th><th>Apuradas</th><th>Extra</th><th>Desconto</th><th>Ocorrência</th></tr></thead><tbody>${linhas.join('')}</tbody></table><footer>Almoço corrido: ${almocosCorridos} · Sem marcação: ${ausencias} · Incompletos: ${incompletos} · Hora extra considerada somente quando o excedente diário ultrapassa 30 minutos.</footer></section>`;
   }).join('');
 
   const janela=window.open('','_blank');
