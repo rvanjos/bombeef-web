@@ -81,6 +81,7 @@ module.exports = function(pool) {
       ['troca_folga', 'BOOLEAN NOT NULL DEFAULT false'],
       ['troca_folga_data', 'DATE'],
       ['troca_folga_obs', 'TEXT'],
+      ['entrada_antecipada_motivo', 'TEXT'],
       ['intervalo_curto_confirmado', 'BOOLEAN NOT NULL DEFAULT false'],
       ['intervalo_curto_motivo', 'TEXT'],
       ['almoco_corrido_confirmado', 'BOOLEAN NOT NULL DEFAULT false'],
@@ -272,7 +273,7 @@ module.exports = function(pool) {
 
   function calcularIntervaloSuprimido(saidaInt, retornoInt, intervaloMin) {
     if (!saidaInt || !retornoInt) return 0;
-    const realizado = Math.max(0, Math.round((new Date(retornoInt)-new Date(saidaInt))/60000));
+    const realizado = Math.max(0, Math.floor((new Date(retornoInt)-new Date(saidaInt))/60000));
     return Math.max(0, Number(intervaloMin??60) - realizado);
   }
 
@@ -316,7 +317,7 @@ module.exports = function(pool) {
     const extra=calcularExtraMinutos(horas,p.jornada_horas_efetiva,p.troca_folga,p.entrada,p.saida,p.horario_entrada_efetivo,p.horario_saida_efetivo);
     // As batidas atuais prevalecem sobre a confirmação antiga de almoço corrido.
     const intervalo=intervaloApurado(p,p.intervalo_min_efetivo);
-    const precisaAprovacao=!p.troca_folga && (extra>0 || intervalo>0);
+    const precisaAprovacao=!p.troca_folga && (extra>0 || intervalo>0 || !!p.entrada_antecipada_motivo);
     const novoStatus=precisaAprovacao
       ? (['aprovado','rejeitado'].includes(p.aprovacao_status) ? 'pendente' : 'pendente')
       : 'nao_aplicavel';
@@ -402,6 +403,30 @@ module.exports = function(pool) {
         });
       }
 
+      let motivoEntrada=null;
+      if(tipo==='entrada'){
+        const dia=await escalaDia(funcionario_id,req.user.lojaId,dataRef);
+        const {rows:[base]}=dia?{rows:[]} : await pool.query(`
+          SELECT COALESCE(jd.folga,false) AS folga,
+                 COALESCE(jd.horario_entrada,f.horario_entrada) AS horario_entrada
+          FROM funcionarios f LEFT JOIN ponto_jornada_dia jd
+            ON jd.funcionario_id=f.id AND jd.loja_id=f.loja_id AND jd.dia_semana=EXTRACT(DOW FROM $2::date)
+          WHERE f.id=$1 AND f.loja_id=$3
+        `,[funcionario_id,dataRef,req.user.lojaId]);
+        const previsto=dia||base;
+        const horario=String(previsto?.horario_entrada||'').slice(0,5);
+        if(!previsto?.folga && /^\d{2}:\d{2}$/.test(horario)){
+          const faltam=Math.ceil((timestampSaoPaulo(dataRef+'T'+horario)-agora)/60000);
+          if(faltam>0){
+            motivoEntrada=String(req.body.motivo_entrada_antecipada||'').trim().slice(0,500);
+            if(req.body.confirmar_entrada_antecipada!==true || !motivoEntrada){
+              return res.status(409).json({ok:false,confirmacao_necessaria:true,tipo:'entrada_antecipada',
+                aviso:`Sua jornada começa às ${horario}. Faltam ${faltam} min. Aguarde o horário previsto. Se já começou a trabalhar, confirme o horário real e informe o motivo para análise.`});
+            }
+          }
+        }
+      }
+
       if (tipo === 'saida') {
         const { rows:[atual] } = await pool.query(`
           SELECT p.*,
@@ -452,13 +477,15 @@ module.exports = function(pool) {
 
       if (tipo === 'retorno_intervalo') {
         const { rows:[atual] } = await pool.query(`
-          SELECT p.saida_intervalo, COALESCE(f.intervalo_min,60) AS intervalo_min
+          SELECT p.saida_intervalo, COALESCE(jd.intervalo_min,f.intervalo_min,60) AS intervalo_min
           FROM ponto_registros p
           JOIN funcionarios f ON f.id=p.funcionario_id
-          WHERE p.funcionario_id=$1 AND p.data_ref=$2
+          LEFT JOIN ponto_jornada_dia jd ON jd.funcionario_id=f.id AND jd.loja_id=p.loja_id AND jd.dia_semana=EXTRACT(DOW FROM p.data_ref)
+          WHERE p.funcionario_id=$1 AND p.data_ref=$2 AND p.loja_id=$3
           LIMIT 1
-        `,[funcionario_id,dataRef]);
+        `,[funcionario_id,dataRef,req.user.lojaId]);
         if(atual)aplicarDia(atual,await escalaDia(funcionario_id,req.user.lojaId,dataRef));
+        if (!atual?.saida_intervalo) return res.status(409).json({ok:false,erro:"Registre a saída para o almoço antes do retorno. Se esqueceu, solicite a correção."});
         if (atual?.saida_intervalo) {
           const realizado=Math.max(0,Math.floor((agora-new Date(atual.saida_intervalo))/60000));
           const minimo=Number(atual.intervalo_min??60);
@@ -488,13 +515,17 @@ module.exports = function(pool) {
       if (colPor) extraSet += `, ${colPor} = '${usuario.replace(/'/g,"''")}'`;
       if (colEm)  extraSet += `, ${colEm} = NOW()`;
 
+      const colMotivo=tipo==='entrada'?', entrada_antecipada_motivo':'';
+      if(colMotivo)extraSet+=', entrada_antecipada_motivo=$5';
       const { rows } = await pool.query(`
-        INSERT INTO ponto_registros(funcionario_id, data_ref, ${tipo}, criado_por${colPor?', '+colPor:''}${colEm?', '+colEm:''})
-        VALUES($1, $2, $3, $4${colPor?', $4':''}${colEm?', NOW()':''})
+        INSERT INTO ponto_registros(funcionario_id, data_ref, ${tipo}, criado_por${colMotivo}${colPor?', '+colPor:''}${colEm?', '+colEm:''})
+        VALUES($1, $2, $3, $4${colMotivo?', $5':''}${colPor?', $4':''}${colEm?', NOW()':''})
         ON CONFLICT(loja_id, funcionario_id, data_ref) DO UPDATE
           SET ${tipo} = $3, atualizado_em = NOW()${extraSet}
+          WHERE ponto_registros.${tipo} IS NULL
         RETURNING *
-      `, [funcionario_id, dataRef, agora, usuario]);
+      `, [funcionario_id, dataRef, agora, usuario,...(colMotivo?[motivoEntrada]:[])]);
+      if(!rows.length)return res.status(409).json({ok:false,erro:"Esta batida já foi registrada. Solicite uma correção se necessário."});
 
       if (tipo === 'retorno_intervalo' && req.body.confirmar_intervalo_curto === true) {
         await pool.query(`
@@ -931,7 +962,7 @@ module.exports = function(pool) {
         SELECT p.id,p.funcionario_id,p.data_ref,p.entrada,p.saida_intervalo,p.retorno_intervalo,p.saida,
                p.extra_minutos,p.intervalo_suprimido_min,p.aprovacao_status,p.aprovacao_obs,
                p.justificativa,p.observacao,p.entrada_manual,p.saida_manual,
-               p.troca_folga,p.troca_folga_data,p.troca_folga_obs,p.intervalo_curto_motivo,
+               p.troca_folga,p.troca_folga_data,p.troca_folga_obs,p.intervalo_curto_motivo,p.entrada_antecipada_motivo,
                p.almoco_corrido_confirmado,p.almoco_corrido_justificativa,
                f.nome AS funcionario_nome,f.cargo,
                COALESCE(jd.horario_entrada,f.horario_entrada) AS horario_entrada_previsto,

@@ -296,6 +296,8 @@ module.exports = function(pool, app) {
     try {
       const { rows } = await pool.query(`
         SELECT c.*,
+          COALESCE(antigo.saldo,0) AS saldo_mais_30_dias,
+          antigo.dias AS dias_em_aberto,
           COALESCE((SELECT SUM(v.saldo_restante) FROM vendas_fiado v
             WHERE v.cliente_id=c.id AND v.status IN('aberto','parcial')),0) AS saldo_aberto,
           COALESCE((SELECT SUM(v.total_final) FROM vendas_fiado v
@@ -308,9 +310,17 @@ module.exports = function(pool, app) {
           (SELECT COUNT(*) FROM vendas_fiado v WHERE v.cliente_id=c.id
             AND v.status='aguardando') AS vendas_pendentes
         FROM clientes_fiado c
-        WHERE c.tipo_cliente <> 'funcionario'
+        LEFT JOIN LATERAL (
+          SELECT SUM(v.saldo_restante) AS saldo,
+                 (NOW() AT TIME ZONE 'America/Sao_Paulo')::date - MIN(v.data_compra) AS dias
+          FROM vendas_fiado v
+          WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id
+            AND v.status IN ('aberto','parcial') AND v.saldo_restante>0
+            AND v.data_compra < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date - 30
+        ) antigo ON true
+        WHERE c.tipo_cliente <> 'funcionario' AND c.loja_id=$1
         ORDER BY c.nome
-      `);
+      `,[req.user.lojaId]);
       res.json({ ok:true, data:rows });
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });

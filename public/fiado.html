@@ -150,6 +150,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);hei
 
 <!-- ── PAINEL ─────────────────────────────────────────────────── -->
 <div id="sec-painel">
+  <div id="fiado-alerta-30" role="status" hidden style="margin:12px 0;padding:12px;border:1px solid #f59e0b;border-radius:8px;background:#fff7ed;color:#9a3412"></div>
   <div class="kpi-grid" id="kpi-grid">
     <div class="kc r"><div class="kc-l">Total em Aberto</div><div class="kc-v mono" id="k-aberto">—</div><div class="kc-s" id="k-aberto-s"></div></div>
     <div class="kc o"><div class="kc-l">Vendido no Mês</div><div class="kc-v mono" id="k-mes">—</div><div class="kc-s">mês atual</div></div>
@@ -171,6 +172,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);hei
       <option value="ativo">Ativos</option>
       <option value="inativo">Inativos</option>
     </select>
+    <label><input type="checkbox" id="flt-fiado-30" onchange="renderTabelaClientes()"> Só saldos há mais de 30 dias</label>
     <button class="btn btn-gray btn-sm" onclick="abrirNovoCliente()">＋ Novo cliente</button>
     <button class="btn btn-gray btn-sm" onclick="carregarTudo()">🔄</button>
     <details class="col-picker">
@@ -739,7 +741,13 @@ function renderTabelaClientes() {
   const q  = (document.getElementById('busca-painel').value||'').toLowerCase();
   const tp = document.getElementById('flt-tipo').value;
   const st = document.getElementById('flt-status-cli').value;
+  const antigos=_clientes.filter(c=>Number(c.saldo_mais_30_dias)>0);
+  const alerta=document.getElementById('fiado-alerta-30');
+  alerta.hidden=!antigos.length;
+  alerta.textContent=antigos.length?`⚠️ ${antigos.length} cliente(s) com saldo em aberto há mais de 30 dias · ${fmt.brl(antigos.reduce((s,c)=>s+Number(c.saldo_mais_30_dias),0))}`:'';
+  const soAntigos=document.getElementById('flt-fiado-30').checked;
   const lista = _clientes.filter(c =>
+    (!soAntigos || Number(c.saldo_mais_30_dias)>0) &&
     c.tipo_cliente !== 'funcionario' && // funcionários pertencem ao módulo Retiradas
     (!q || c.nome.toLowerCase().includes(q) || (c.telefone||'').includes(q)) &&
     (!tp || c.tipo_cliente===tp) &&
@@ -760,7 +768,7 @@ function renderTabelaClientes() {
       <td class="mono" style="font-size:11px">${limite>0?fmt.brl(limite):'—'}</td>
       <td class="mono" style="text-align:right">${fmt.brl(parseFloat(c.comprado_mes||0))}</td>
       <td style="font-size:11px;color:var(--muted)">${c.ultimo_pagamento?c.ultimo_pagamento.slice(0,10).split('-').reverse().join('/'):'—'}</td>
-      <td>${badgeSaldo}${Number(c.credito_saldo||0)>0?`<br><small style="color:var(--green)">Crédito: ${fmt.brl(Number(c.credito_saldo))}</small>`:""}</td>
+      <td>${badgeSaldo}${Number(c.saldo_mais_30_dias)>0?`<br><small class="badge badge-laranja">${Number(c.dias_em_aberto)} dias · ${fmt.brl(Number(c.saldo_mais_30_dias))}</small>`:""}${Number(c.credito_saldo||0)>0?`<br><small style="color:var(--green)">Crédito: ${fmt.brl(Number(c.credito_saldo))}</small>`:""}</td>
       <td style="white-space:nowrap">
         <button class="btn btn-gray btn-sm" onclick="verExtratoCli(${c.id})" title="Ver extrato">Extrato</button>
         <button class="btn btn-gray btn-sm" onclick="abrirDetalhe(${c.id})" title="Ver detalhes">👁</button>
