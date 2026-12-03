@@ -653,6 +653,14 @@ async function confirmar() {
   const payload={funcionario_id:_func.id,tipo:tipoAtual};
   let d = await api.post('/api/ponto/bater', payload);
 
+  if (!d.ok && d.confirmacao_necessaria && d.tipo==='entrada_antecipada') {
+    const motivo=window.prompt(d.aviso+'\n\nSe ainda não começou a trabalhar, cancele e aguarde. Caso contrário, informe o motivo:','');
+    if(!motivo?.trim()){btn.disabled=false;btn.textContent='✅ Confirmar Registro';return;}
+    payload.confirmar_entrada_antecipada=true;
+    payload.motivo_entrada_antecipada=motivo.trim();
+    d=await api.post('/api/ponto/bater',payload);
+  }
+
   if (!d.ok && d.confirmacao_necessaria && d.tipo==='intervalo_nao_registrado') {
     const corrido = window.confirm(
       'Não há marcação de saída e retorno do almoço hoje.\n\n'+
@@ -693,7 +701,7 @@ async function confirmar() {
   if (!d.ok && d.confirmacao_necessaria && d.tipo==='intervalo_curto') {
     const certo = window.confirm(
       'Seu intervalo foi de '+d.intervalo_realizado_min+' minutos e ainda faltam '+d.minutos_faltantes+' minutos para completar '+d.intervalo_minimo_min+' minutos.\n\n'+
-      'Tem certeza que deseja retornar agora? O período reduzido ficará registrado e passará por aprovação.'
+      'Tem certeza que deseja retornar agora? Cumpra o intervalo completo. Se já voltou ao trabalho, confirme o horário real: o intervalo reduzido seguirá para aprovação e pode gerar adicional.'
     );
     if (!certo) {
       btn.disabled=false; btn.textContent='✅ Confirmar Registro';
@@ -933,7 +941,7 @@ async function abrirAprovacoesPonto(){
     const hp=s=>s?Number(String(s).slice(0,2))*60+Number(String(s).slice(3,5)):null;
     const entDif=(hm(x.entrada)!==null&&hp(x.horario_entrada_previsto)!==null)?hp(x.horario_entrada_previsto)-hm(x.entrada):0;
     const saiDif=(hm(x.saida)!==null&&hp(x.horario_saida_previsto)!==null)?hm(x.saida)-hp(x.horario_saida_previsto):0;
-    if(extra>0 && entDif>5) motivos.push('🟢 Entrada antecipada: '+entDif+' min');
+    if(x.entrada_antecipada_motivo || (extra>0 && entDif>5)) motivos.push('🟢 Entrada antecipada: '+entDif+' min');
     if(extra>0 && saiDif>5) motivos.push('🔴 Saída após horário: '+saiDif+' min');
     if(extra && entDif<=5 && saiDif<=5) motivos.push('⏫ Excedente de jornada: '+extra+' min');
     if(inter) motivos.push('🍽️ Intervalo/almoço: '+inter+' min');
@@ -941,6 +949,7 @@ async function abrirAprovacoesPonto(){
     if(x.entrada_manual||x.saida_manual) motivos.push('✏️ Registro manual/ajustado');
     const justificativas=[
       x.almoco_corrido_justificativa?'<b>Justificativa do almoço:</b> '+aprovEsc(x.almoco_corrido_justificativa):'',
+      x.entrada_antecipada_motivo?'<b>Motivo da entrada antecipada:</b> '+aprovEsc(x.entrada_antecipada_motivo):'',
       x.intervalo_curto_motivo?'<b>Justificativa do intervalo:</b> '+aprovEsc(x.intervalo_curto_motivo):'',
       x.justificativa?'<b>Justificativa do funcionário:</b> '+aprovEsc(x.justificativa):'',
       x.observacao?'<b>Observação:</b> '+aprovEsc(x.observacao):''
