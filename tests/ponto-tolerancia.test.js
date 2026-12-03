@@ -28,11 +28,13 @@ test('scripts inline de RH e Ponto compilam', () => {
 });
 
 test('intervalo corrigido prevalece sobre almoço corrido antigo',()=>{
- const trecho=rota.slice(rota.indexOf('  function calcularIntervaloSuprimido('),rota.indexOf('  async function atualizarApuracaoPonto('));
+ const trecho=rota.slice(rota.indexOf('  function minutosEntreBatidas('),rota.indexOf('  async function atualizarApuracaoPonto('));
  const intervalo=vm.runInNewContext(trecho+'\nintervaloApurado');
  const p={saida_intervalo:'2026-11-09T17:00:00Z',retorno_intervalo:'2026-11-09T18:00:00Z',almoco_corrido_confirmado:true};
  assert.equal(intervalo(p,60),0);
  assert.equal(intervalo({...p,retorno_intervalo:'2026-11-09T17:40:00Z'},60),20);
+ assert.equal(intervalo({...p,saida_intervalo:'2026-11-09T17:00:59Z'},60),0);
+ assert.equal(intervalo({...p,saida_intervalo:'2026-11-09T17:01:59Z'},60),1);
  assert.equal(intervalo({almoco_corrido_confirmado:true},60),60);
  assert.equal(intervalo({almoco_corrido_confirmado:true},0),0);
 });

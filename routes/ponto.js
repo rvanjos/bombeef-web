@@ -271,10 +271,14 @@ module.exports = function(pool) {
     return excedente > 30 ? excedente : 0;
   }
 
+  function minutosEntreBatidas(inicio, fim) {
+    // Compara as batidas em HH:mm sem alterar os horários originais.
+    return Math.max(0, Math.floor(new Date(fim)/60000) - Math.floor(new Date(inicio)/60000));
+  }
+
   function calcularIntervaloSuprimido(saidaInt, retornoInt, intervaloMin) {
     if (!saidaInt || !retornoInt) return 0;
-    const realizado = Math.max(0, Math.floor((new Date(retornoInt)-new Date(saidaInt))/60000));
-    return Math.max(0, Number(intervaloMin??60) - realizado);
+    return Math.max(0, Number(intervaloMin??60) - minutosEntreBatidas(saidaInt, retornoInt));
   }
 
   function intervaloApurado(p,previsto) {
@@ -487,8 +491,7 @@ module.exports = function(pool) {
         if(atual)aplicarDia(atual,await escalaDia(funcionario_id,req.user.lojaId,dataRef));
         if (!atual?.saida_intervalo) return res.status(409).json({ok:false,erro:"Registre a saída para o almoço antes do retorno. Se esqueceu, solicite a correção."});
         if (atual?.saida_intervalo) {
-          const decorridoMs=Math.max(0,agora-new Date(atual.saida_intervalo));
-          const realizado=Math.floor(decorridoMs/60000);
+          const realizado=minutosEntreBatidas(atual.saida_intervalo,agora);
           const minimo=Number(atual.intervalo_min??60);
           if (realizado < minimo) {
             if (req.body.confirmar_intervalo_curto !== true) {
@@ -499,7 +502,6 @@ module.exports = function(pool) {
                 intervalo_realizado_min:realizado,
                 intervalo_minimo_min:minimo,
                 minutos_faltantes:minimo-realizado,
-                segundos_faltantes:Math.ceil((minimo*60000-decorridoMs)/1000),
                 aviso:'Seu intervalo ainda não completou o tempo previsto. O período suprimido pode gerar pagamento adicional e ficará pendente de aprovação.'
               });
             }
