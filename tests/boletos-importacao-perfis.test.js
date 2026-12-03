@@ -36,12 +36,38 @@ test('XML e PDF podem ser confirmados pelos perfis operacionais na própria loja
     assert.equal(f.inserts[1].p[17],7);
   }
 });
-test('importação não autoriza cadastro manual, baixa, edição ou exclusão',async()=>{
+test('baixa, edição, exclusão e rota administrativa continuam restritas',async()=>{
   const f=montar();
   for(const [path,method] of [['/','POST'],['/42/baixa','POST'],['/42','PUT'],['/42','DELETE']]){
     assert.equal((await f.chamar(path,method,{})).code,403);
   }
   assert.equal(f.inserts.length,0);
+});
+test('lançamento manual dos perfis operacionais grava somente na loja e como pendente',async()=>{
+  const f=montar();
+  const b={fornecedor:' Loja de teste ',valor:120.25,vencimento:'2026-12-04',parcela:2,totalParcelas:3,
+    loja_id:1,usuario_id:99,status:'pago',dtPagamento:'2026-11-30',origem:'nfe',mesCompetencia:'01/2000'};
+  for(const perfil of ['operador','caixa','estoque','gerente_operacional','contabil']){
+    assert.equal((await f.chamar('/manual','POST',b,perfil)).body.id,42);
+  }
+  for(const {p} of f.inserts){
+    assert.equal(p[0],'Loja de teste');
+    assert.deepEqual(p.slice(5,7),[2,3]);
+    assert.deepEqual(p.slice(8,12),['2026-12-04',120.25,'avencer',null]);
+    assert.equal(p[13],'manual');
+    assert.deepEqual(p.slice(15,18),['12/2026','12/2026',7]);
+    assert.equal(p.at(-1),33);
+  }
+});
+test('lançamento manual valida dados e bloqueia duplicata para perfil operacional',async()=>{
+  const f=montar({duplicado:true});
+  const b={fornecedor:'Teste',valor:25,vencimento:'2026-12-04'};
+  for(const invalido of [{fornecedor:' '},{vencimento:''},{vencimento:'2026-11-31'},{valor:0.001},{parcela:2}]){
+    assert.equal((await f.chamar('/manual','POST',{...b,...invalido})).code,400);
+  }
+  assert.equal((await f.chamar('/manual','POST',{...b,permitirDuplicado:true})).code,409);
+  assert.equal(f.inserts.length,0);
+  assert.equal((await f.chamar('/manual','POST',{...b,permitirDuplicado:true},'admin')).body.id,42);
 });
 test('importação em PDF recusa duplicata mesmo se o cliente pedir para ignorá-la',async()=>{
   const f=montar({duplicado:true});

@@ -41,12 +41,12 @@ module.exports = function (pool, app) {
   const r = express.Router();
   r.use(autenticar());
 
-  // Importar cria registros; alterações/baixas de boletos continuam restritas.
-  const importacoes = new Set(['/import-xml','/import-xml/confirmar','/import-pdf','/import-pdf/confirmar','/nfe-extract-pdf']);
+  // Cadastro e importação criam registros; alterações e baixas continuam restritas.
+  const entradas = new Set(['/manual','/import-xml','/import-xml/confirmar','/import-pdf','/import-pdf/confirmar','/nfe-extract-pdf']);
+  const podeAlterar = perfil => ['admin','gestor','financeiro'].includes(String(perfil || '').toLowerCase());
   r.use((req, res, next) => {
-    const perfil = String(req.user?.perfil || '').toLowerCase();
-    if (req.method === 'POST' && importacoes.has(req.path.replace(/\/$/, '').toLowerCase())) return next();
-    if (req.method !== 'GET' && !['admin', 'gestor', 'financeiro'].includes(perfil)) {
+    if (req.method === 'POST' && entradas.has(req.path.replace(/\/$/, '').toLowerCase())) return next();
+    if (req.method !== 'GET' && !podeAlterar(req.user?.perfil)) {
       return res.status(403).json({ ok: false, erro: 'Seu perfil não pode alterar boletos' });
     }
     next();
@@ -556,6 +556,24 @@ module.exports = function (pool, app) {
 
   r.post('/', autoPublish('boletos', 'boletos_atualizado'), (req, res) =>
     inserirBoleto(req, res, req.body));
+  r.post('/manual', autoPublish('boletos', 'boletos_atualizado'), (req, res) => {
+    const { fornecedor, produto, nf, dtNota, vencimento, valor, parcela = 1,
+      totalParcelas = 1, plano, obs, cartaoCredito, permitirDuplicado } = req.body || {};
+    const dataValida = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+      new Date(d + 'T00:00:00Z').toJSON()?.slice(0,10) === d && !d.startsWith('0000-');
+    if (typeof fornecedor !== 'string' || !fornecedor.trim())
+      return res.status(400).json({ ok:false, erro:'Informe o fornecedor' });
+    if (!dataValida(vencimento) || (dtNota && !dataValida(dtNota)))
+      return res.status(400).json({ ok:false, erro:'Confira a data de vencimento e a data da nota' });
+    if (!['number','string'].includes(typeof valor) || !/^\d{1,12}(\.\d{1,2})?$/.test(String(valor)) || Number(valor) <= 0)
+      return res.status(400).json({ ok:false, erro:'Informe um valor maior que zero, com até duas casas decimais' });
+    if (!Number.isInteger(parcela) || !Number.isInteger(totalParcelas) || parcela < 1 || parcela > totalParcelas || totalParcelas > 120)
+      return res.status(400).json({ ok:false, erro:'Confira a parcela e o total de parcelas (até 120)' });
+    return inserirBoleto(req, res, { fornecedor:fornecedor.trim(), produto, nf,
+      dtNota, vencimento, valor, parcela, totalParcelas, plano, obs, cartaoCredito,
+      permitirDuplicado:permitirDuplicado === true && podeAlterar(req.user.perfil),
+      origem:'manual' });
+  });
   r.post('/import-pdf/confirmar', autoPublish('boletos', 'boletos_atualizado'), (req, res) => {
     const { fornecedor, vencimento, valor, plano, codigoBarras } = req.body || {};
     return inserirBoleto(req, res, { fornecedor, vencimento, valor, plano, codigoBarras, origem:'pdf' });
