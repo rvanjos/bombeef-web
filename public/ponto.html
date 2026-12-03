@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/bb-theme.css">
 <script src="js/api.js"></script>
+<script src="js/ponto-horas.js?v=1"></script>
 <style>
 :root{
   --red:#8B0000;--red-l:#C0392B;--green:#166534;--green-bg:#dcfce7;--green-bd:#86efac;
@@ -231,7 +232,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
     <!-- Resumo do dia -->
     <div class="resumo" id="resumo-dia" style="display:none">
       <div class="resumo-titulo">Resumo do Dia</div>
-      <div class="resumo-row"><span class="resumo-k">Horas trabalhadas</span><span class="resumo-v" id="r-trab">—</span></div>
+      <div class="resumo-row"><span class="resumo-k">Horas apuradas</span><span class="resumo-v" id="r-trab">—</span></div>
+      <div class="resumo-row"><span class="resumo-k">Tempo pelas batidas</span><span class="resumo-v" id="r-batidas">—</span></div>
       <div class="resumo-row"><span class="resumo-k">Jornada prevista</span><span class="resumo-v" id="r-prev">—</span></div>
       <div class="resumo-row"><span class="resumo-k">Situação</span><span class="resumo-v" id="r-sit">—</span></div>
     </div>
@@ -550,18 +552,15 @@ function renderStatus() {
 
   // Resumo
   if (p?.entrada && p?.saida) {
-    const ms     = new Date(p.saida) - new Date(p.entrada);
-    const intMs  = (p.saida_intervalo&&p.retorno_intervalo)
-      ? new Date(p.retorno_intervalo)-new Date(p.saida_intervalo)
-      : (_func.intervalo_min??60)*60000;
-    const trabH  = Math.max(0,(ms-intMs)/3600000);
-    const prevH  = parseFloat(_func.jornada_horas??8);
+    const prevH = Number(p.jornada_horas??_func.jornada_horas??8);
+    const batidas = PontoHoras.registrado(p);
     const atrasoMin = (() => {
       const e2=new Date(p.entrada),pv=new Date(`1970-01-01T${_func.horario_entrada||'08:00'}:00`);
       return (e2.getHours()*60+e2.getMinutes())-(pv.getHours()*60+pv.getMinutes());
     })();
-    document.getElementById('r-trab').textContent = fmtH(trabH);
-    document.getElementById('r-prev').textContent = fmtH(prevH);
+    document.getElementById('r-trab').textContent = PontoHoras.formatar(PontoHoras.apurado(p,prevH,batidas));
+    document.getElementById('r-batidas').textContent = PontoHoras.formatar(batidas);
+    document.getElementById('r-prev').textContent = PontoHoras.formatar(PontoHoras.previsto(prevH));
     const sit = document.getElementById('r-sit');
     const extraMin=Number(p.extra_minutos||0);
     const intSup=Number(p.intervalo_suprimido_min||0);
@@ -871,15 +870,19 @@ async function carregarRelatorio() {
     const intervaloMin=regs.filter(r=>r.aprovacao_status==='aprovado').reduce((s,r)=>s+Number(r.intervalo_suprimido_min||0),0);
     const pendentes=regs.filter(r=>r.aprovacao_status==='pendente').length;
     const atrasados= regs.filter(r => r.status==='atraso').length;
-    const horasTot = regs.reduce((s,r) => s + parseFloat(r.horas_trabalhadas||0), 0);
-    const diasCalendario=f.calendario_jornada||[];
-    const horasEsp=diasCalendario.length?diasCalendario.filter(d=>d.data<=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())&&!(f.ausencias||[]).some(a=>d.data>=String(a.data_inicio).slice(0,10)&&d.data<=String(a.data_fim).slice(0,10))).reduce((s,d)=>s+Number(d.jornada_horas||0),0):totalDiasUteis * parseFloat(f.jornada_horas||8);
-    const saldo    = horasTot - horasEsp;
-    const fmt = h => {
-      const abs = Math.abs(h);
-      const hh = Math.floor(abs); const mm = Math.round((abs-hh)*60);
-      return (h<0?'-':'+')+hh+'h'+(mm>0?mm+'m':'');
+    const hoje = dataHojePonto();
+    const diasCalendario = new Map((f.calendario_jornada||[]).map(d=>[d.data,d]));
+    const temAusencia = data => (f.ausencias||[]).some(a=>data>=String(a.data_inicio).slice(0,10)&&data<=String(a.data_fim).slice(0,10));
+    const horasDoDia = data => {
+      const dia=diasCalendario.get(data);
+      if(temAusencia(data)||dia?.folga||(!dia&&(f.dias_folga||[]).includes(DIAS[new Date(data+'T12:00:00').getDay()])))return 0;
+      return dia?.jornada_horas??f.jornada_horas??8;
     };
+    const previstas = diasCalendario.size ? [...diasCalendario.keys()].filter(data=>data<=hoje).reduce((s,data)=>s+PontoHoras.previsto(horasDoDia(data)),0) : totalDiasUteis*PontoHoras.previsto(f.jornada_horas??8);
+    const batidas = regs.reduce((s,r)=>s+(PontoHoras.registrado(r)??0),0);
+    const apuradas = regs.reduce((s,r)=>s+(PontoHoras.apurado(r,horasDoDia(String(r.data_ref||r.data).slice(0,10)))??0),0);
+    const saldo = apuradas - previstas;
+    const fmt = min => (min<0?'-':min>0?'+':'')+PontoHoras.formatar(Math.abs(min));
     const badge = faltas>0?'rel-falta':extras>0?'rel-extra':'rel-ok';
     const badgeLabel = faltas>0?`${faltas} falta(s)`:extras>0?`${extras} hora extra`:' Regular';
     const folhasLabel = (f.dias_folga||[]).length>0 ? 'Folga: '+f.dias_folga.map(d=>d.charAt(0).toUpperCase()+d.slice(1)).join(', ') : 'Sem folga fixa';
@@ -892,11 +895,12 @@ async function carregarRelatorio() {
         <span class="rel-func-badge ${badge}">${badgeLabel}</span>
       </div>
       <div class="rel-stats">
-        <div class="rel-stat"><div class="rel-stat-v">${horasTot.toFixed(1)}h</div><div class="rel-stat-k">Trabalhadas</div></div>
-        <div class="rel-stat"><div class="rel-stat-v">${horasEsp.toFixed(1)}h</div><div class="rel-stat-k">Esperadas</div></div>
+        <div class="rel-stat"><div class="rel-stat-v">${PontoHoras.formatar(apuradas)}</div><div class="rel-stat-k">Apuradas</div></div>
+        <div class="rel-stat"><div class="rel-stat-v">${PontoHoras.formatar(previstas)}</div><div class="rel-stat-k">Esperadas</div></div>
         <div class="rel-stat" style="color:${saldo>=0?'var(--green)':'var(--red)'}">
           <div class="rel-stat-v">${fmt(saldo)}</div><div class="rel-stat-k">Saldo</div>
         </div>
+        <div class="rel-stat"><div class="rel-stat-v">${PontoHoras.formatar(batidas)}</div><div class="rel-stat-k">Pelas batidas</div></div>
         <div class="rel-stat"><div class="rel-stat-v">${faltas}</div><div class="rel-stat-k">Faltas</div></div>
         <div class="rel-stat"><div class="rel-stat-v">${extrasMin}m</div><div class="rel-stat-k">Extras aprovadas</div></div>
         <div class="rel-stat"><div class="rel-stat-v">${intervaloMin}m</div><div class="rel-stat-k">Intervalo aprovado</div></div>

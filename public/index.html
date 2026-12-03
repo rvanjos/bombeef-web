@@ -879,10 +879,10 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
       <iframe class="module-frame" id="iframe-minha-conta" data-src="minha-conta.html"></iframe>
     </div>
     <div class="frame-container" id="frame-ponto">
-      <iframe class="module-frame" id="iframe-ponto" data-src="ponto.html?v=intervalo-minutos"></iframe>
+      <iframe class="module-frame" id="iframe-ponto" data-src="ponto.html?v=horas-apuradas"></iframe>
     </div>
     <div class="frame-container" id="frame-rh">
-      <iframe class="module-frame" id="iframe-rh" src=""  data-src="rh.html"></iframe>
+      <iframe class="module-frame" id="iframe-rh" src=""  data-src="rh.html?v=horas-apuradas"></iframe>
     </div>
     <div class="frame-container" id="frame-promocoes">
       <iframe class="module-frame" id="iframe-promocoes" data-src="gestao-kits.html"></iframe>
@@ -1238,7 +1238,7 @@ function filtrarTabs() {
   // Iframe de RH: admin vê rh.html completo, demais veem rh-funcionario.html
   const ifrRH = document.getElementById('iframe-rh');
   if (ifrRH) {
-    const rhSrc = usuario?.perfil === 'admin' ? 'rh.html' : 'rh-funcionario.html';
+    const rhSrc = usuario?.perfil === 'admin' ? 'rh.html?v=horas-apuradas' : 'rh-funcionario.html';
     if (!ifrRH.src.endsWith(rhSrc)) ifrRH.src = rhSrc;
   }
 
