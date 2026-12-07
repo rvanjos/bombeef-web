@@ -193,6 +193,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
     <div style="margin-bottom:12px;">
       <div class="toolbar" style="flex-wrap:wrap;gap:6px">
       <button class="btn btn-g" onclick="abrirProd()">＋ Novo Produto</button>
+      <button class="btn btn-s" id="btn-setor-lote" hidden onclick="abrirSetores()">Definir setor em lote</button>
       <button class="btn btn-s" onclick="abrirImport()">📥 Importar relatório PDV</button>
       <div class="search-w"><input data-bb-lista-busca type="search" id="busca-p" placeholder="Código, descrição, fornecedor..." oninput="filtrarP()"></div>
       <select id="f-cat" style="padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12px" onchange="filtrarP()">
@@ -388,6 +389,24 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 </div>
 
 <!-- Modal Importar -->
+<dialog id="m-setores" aria-labelledby="setor-titulo" style="width:min(640px,94vw);max-height:90dvh;margin:auto;padding:16px;border:1px solid var(--border);border-radius:12px">
+  <h3 id="setor-titulo">Definir setor em lote</h3>
+  <p style="margin:6px 0 12px">Marque os produtos que ficarão no mesmo setor. A categoria do PDV continua separada.</p>
+  <div class="fg"><label for="setor-nome">Setor dos selecionados</label><input id="setor-nome" list="setores-existentes" maxlength="80" placeholder="Ex.: Congelados"></div>
+  <datalist id="setores-existentes"></datalist>
+  <div class="fg"><label for="setor-busca">Buscar produtos</label><input id="setor-busca" type="search" placeholder="Nome, código, categoria ou setor" oninput="renderSetores()"></div>
+  <label><input id="setor-sem" type="checkbox" onchange="renderSetores()"> Somente sem setor</label>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">
+    <button type="button" class="btn btn-s" onclick="marcarSetoresVisiveis()">Selecionar visíveis</button>
+    <button type="button" class="btn btn-s" onclick="selecaoSetor.clear();renderSetores()">Limpar seleção</button>
+    <span id="setor-contagem" aria-live="polite"></span>
+  </div>
+  <div id="setor-lista" style="max-height:35dvh;overflow:auto;border:1px solid var(--border);padding:4px 8px;border-radius:7px"></div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+    <button class="btn btn-s" onclick="document.getElementById('m-setores').close()">Fechar</button>
+    <button class="btn btn-g" id="setor-aplicar" onclick="salvarSetores()">Aplicar setor</button>
+  </div>
+</dialog>
 <div class="mbg" id="m-import">
   <div class="md" style="max-width:460px">
     <div class="mdh"><h3>Importar relatório PDV</h3><button class="mdx" onclick="document.getElementById('m-import').classList.remove('open')">×</button></div>
@@ -418,14 +437,17 @@ let CFG = {
 const cfgSalva = localStorage.getItem('bb_kit_cfg');
 if(cfgSalva) try { CFG = {...CFG, ...JSON.parse(cfgSalva)}; } catch(_) {}
 
-window.onBBReady = () => { carregarKPIs(); carregarProd(); };
+window.onBBReady = usuario => {
+  document.getElementById('btn-setor-lote').hidden=!['admin','gestor','gerente_operacional','estoque'].includes(usuario?.perfil);
+  carregarKPIs(); carregarProd();
+};
 
 // Recebe eventos SSE repassados pelo index.html
 window.addEventListener('message', e => {
   if (e.data?.type !== 'bb_data_changed') return;
   const ev = e.data.evento;
   if (!ev) return;
-  if (['estoque_atualizado','produtos_importados','cadastro_atualizado'].includes(ev.type)) {
+  if (['estoque_atualizado','produtos_importados','cadastro_atualizado','setores_produtos_atualizados'].includes(ev.type)) {
     carregarProd();   // recarrega lista de produtos
     carregarKPIs();
   }
@@ -467,6 +489,60 @@ async function carregarProd(){
   filtrarP();
 }
 
+const selecaoSetor=new Set();
+let setorVisiveis=[];
+const escSetor=valor=>String(valor??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const normalizaSetor=valor=>String(valor??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function abrirSetores(){
+  selecaoSetor.clear();
+  document.getElementById('setor-nome').value='';
+  document.getElementById('setor-busca').value=document.getElementById('busca-p').value;
+  document.getElementById('setor-sem').checked=false;
+  const nomes=[...new Set(prods.map(p=>p.setor).filter(Boolean))].sort();
+  document.getElementById('setores-existentes').replaceChildren(...nomes.map(s=>new Option(s,s)));
+  renderSetores();
+  document.getElementById('m-setores').showModal();
+}
+function renderSetores(){
+  const q=normalizaSetor(document.getElementById('setor-busca').value.trim());
+  const sem=document.getElementById('setor-sem').checked;
+  const encontrados=prods.filter(p=>(!sem||!p.setor)&&[p.codigo,p.descricao,p.categoria,p.setor].some(t=>normalizaSetor(t).includes(q)));
+  setorVisiveis=encontrados.slice(0,150).map(p=>Number(p.id));
+  document.getElementById('setor-contagem').textContent=selecaoSetor.size+' selecionado(s) · '+setorVisiveis.length+' de '+encontrados.length+' visíveis';
+  document.getElementById('setor-lista').innerHTML=encontrados.slice(0,150).map(p=>`
+    <label style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
+      <input type="checkbox" ${selecaoSetor.has(Number(p.id))?'checked':''} onchange="alternarSetor(${Number(p.id)},this)">
+      <span><b>${escSetor(p.descricao)}</b><br><small>${escSetor(p.codigo)} · ${escSetor(p.setor||'Sem setor')}</small></span>
+    </label>`).join('')||'<p>Nenhum produto encontrado.</p>';
+}
+function alternarSetor(id,input){
+  if(input.checked && selecaoSetor.size>=500){input.checked=false;toast('Selecione até 500 produtos por vez.');return;}
+  if(input.checked)selecaoSetor.add(id);else selecaoSetor.delete(id);
+  renderSetores();
+  document.querySelector('#setor-lista input[onchange^="alternarSetor('+id+',"]')?.focus({preventScroll:true});
+}
+function marcarSetoresVisiveis(){
+  const nova=new Set([...selecaoSetor,...setorVisiveis]);
+  if(nova.size>500){toast('Selecione até 500 produtos por vez.');return;}
+  for(const id of nova)selecaoSetor.add(id);
+  renderSetores();
+}
+async function salvarSetores(){
+  const botao=document.getElementById('setor-aplicar');
+  if(botao.disabled)return;
+  const setor=document.getElementById('setor-nome').value.trim();
+  const ids=[...selecaoSetor];
+  if(!setor||!ids.length){toast('Informe o setor e marque os produtos.');return;}
+  if(!confirm('Aplicar o setor '+setor+' a '+ids.length+' produto(s)?'))return;
+  botao.disabled=true;
+  try{
+    const d=await api.post('/api/produtos/setor-lote',{ids,setor});
+    if(!d.ok){toast(d.erro||'Não foi possível alterar os setores.');return;}
+    document.getElementById('m-setores').close();
+    toast(d.total+' produto(s) atualizado(s).');
+    await carregarProd();
+  }finally{botao.disabled=false;}
+}
 function _calcMarg(p) {
   const c=parseFloat(p.preco_custo||0), v=parseFloat(p.preco_venda||0);
   if (c>0 && v>0) return (v-c)/v*100;
@@ -528,7 +604,7 @@ function renderP(lista){
       <td style="font-family:'DM Mono',monospace;font-size:11px">${p.codigo}</td>
       <td><b>
         ${p.curva_abc?`<span style="font-size:9px;font-weight:800;padding:1px 6px;border-radius:4px;margin-right:5px;background:${p.curva_abc==='A'?'#fef9c3':p.curva_abc==='B'?'#f0fdf4':'#f3f4f6'};color:${p.curva_abc==='A'?'#92400e':p.curva_abc==='B'?'#14532d':'#6b7280'}">${p.curva_abc==='A'?'⭐ A':p.curva_abc==='B'?'✦ B':'· C'}</span>`:''}${p.descricao}
-      </b></td>
+      </b>${p.setor?'<br><small>Setor: '+escSetor(p.setor)+'</small>':''}</td>
       <td style="font-size:11px">${p.categoria||'—'}</td>
       <td style="font-size:11px">${p.fornecedor||'—'}</td>
       <td style="font-family:'DM Mono',monospace">${fmt.brl(c)}</td>

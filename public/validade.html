@@ -498,8 +498,11 @@ body{font-size:14px;color:#111827}
       <button class="btn btn-s" onclick="limparDuplicatas()" id="btn-dedup" style="background:#fff3cd;color:#856404;border-color:#ffc107" title="Arquiva duplicatas mantendo todos os registros no banco">🧹 Arquivar Duplicatas</button>
       <button class="btn btn-s" onclick="abrirRelVencimento()" style="background:#eff6ff;color:#1a5c8a;border-color:#93c5fd" title="Relatório de itens a vencer">🖨️ Rel. Vencimento</button>
       <div class="search-w"><input type="text" id="busca-val" placeholder="Buscar produto, código, lote..." oninput="filtrarVal()" style="min-width:0;flex:1;max-width:340px"></div>
-      <select class="flt" id="flt-categoria" onchange="filtrarVal()" title="Filtrar por categoria ou setor">
+      <select class="flt" id="flt-categoria" onchange="filtrarVal()" title="Filtrar por categoria">
         <option value="">Todas as categorias</option>
+      </select>
+      <select class="flt" id="flt-setor" onchange="filtrarVal()" aria-label="Setor do produto">
+        <option value="">Todos os setores</option>
       </select>
       <select class="flt" id="flt-status" onchange="carregar()">
         <option value="todos">Todos</option>
@@ -1575,6 +1578,10 @@ function nomeResponsavel(valor){
 }
 
 // ── Carregar itens ────────────────────────────────────────────────────────────
+window.addEventListener('message', e=>{
+  if(e.origin===location.origin && e.source===window.parent && e.data?.type==='bb_data_changed' &&
+      e.data.evento?.type==='setores_produtos_atualizados') carregar();
+});
 async function carregar(){
   const d = await api.get('/api/validade?status=todos');
   if(!d.ok) return;
@@ -1617,6 +1624,8 @@ function filtrarVal(){
   else if(status==='alerta') lista=lista.filter(i=>i._urg==='alerta'||i._urg==='critico');
   else if(status==='ok') lista=lista.filter(i=>i._urg==='ok');
   if(categoria) lista=lista.filter(i=>String(i.categoria||'').toLowerCase()===categoria);
+  const setor=document.getElementById('flt-setor').value;
+  if(setor) lista=lista.filter(i=>String(i.setor||'')===setor);
   if(q) lista = lista.filter(i=>
     i.descricao.toLowerCase().includes(q)||
     (i.codigo||'').toLowerCase().includes(q)||
@@ -1631,6 +1640,10 @@ function atualizarCategoriasValidade(lista){
   const categorias=[...new Set(lista.map(i=>String(i.categoria||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
   sel.innerHTML='<option value="">Todas as categorias</option>'+categorias.map(c=>`<option value="${escInterno(c)}">${escInterno(c)}</option>`).join('');
   if(categorias.includes(atual))sel.value=atual;
+  const filtro=document.getElementById('flt-setor'), setorAnterior=filtro.value;
+  const setores=[...new Set(lista.map(i=>i.setor).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  filtro.replaceChildren(new Option('Todos os setores',''),...setores.map(s=>new Option(s,s)));
+  if(setores.includes(setorAnterior))filtro.value=setorAnterior;
 }
 
 function filtrarStatus(status){
