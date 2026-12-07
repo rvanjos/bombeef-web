@@ -478,9 +478,10 @@ module.exports = function (pool, app) {
 
       const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
       const { rows } = await pool.query(
-        `SELECT vi.*, p.descricao AS prod_descricao, p.preco_custo, p.categoria
+        `SELECT vi.*, p.descricao AS prod_descricao, p.preco_custo, p.categoria, p.setor
          FROM validade_items vi
-         LEFT JOIN produtos p ON p.id = vi.produto_id
+         LEFT JOIN produtos p ON p.loja_id=vi.loja_id AND
+           (p.id=vi.produto_id OR (vi.produto_id IS NULL AND p.codigo=vi.codigo))
          ${where} ORDER BY vi.data_validade ASC NULLS LAST, vi.descricao ASC`,
         params
       );

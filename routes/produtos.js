@@ -66,7 +66,8 @@ module.exports = function (pool, app) {
       await initTable();
       // Migration: garante coluna estoque
       await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS estoque NUMERIC(12,3) DEFAULT 0`);
-      console.log('[produtos] coluna estoque OK');
+      await pool.query('ALTER TABLE produtos ADD COLUMN IF NOT EXISTS setor TEXT');
+      console.log('[produtos] colunas estoque e setor OK');
     } catch(e) {
       console.error('[produtos] init error:', e.message);
     }
@@ -191,6 +192,37 @@ module.exports = function (pool, app) {
     } catch (e) {
       if (e.code === '23505') return res.status(409).json({ ok: false, erro: 'Código de produto já existe' });
       res.status(500).json({ ok: false, erro: e.message });
+    }
+  });
+
+  r.post('/setor-lote', async (req,res) => {
+    if (!['admin','gestor','gerente_operacional','estoque'].includes(req.user?.perfil))
+      return res.status(403).json({ok:false,erro:'Seu perfil não pode classificar produtos'});
+    const {ids,setor} = req.body || {};
+    const nome = typeof setor==='string' ? setor.trim().replace(/\s+/g,' ') : '';
+    if (!nome || nome.length > 80 || !Array.isArray(ids) || !ids.length || ids.length > 500 ||
+        !ids.every(id=>Number.isInteger(id)&&id>0&&id<=2147483647))
+      return res.status(400).json({ok:false,erro:'Informe um setor e selecione de 1 a 500 produtos'});
+    const unicos = [...new Set(ids)];
+    try {
+      const {rowCount} = await pool.query(`
+        WITH alvos AS (
+          SELECT id FROM produtos
+          WHERE loja_id=$1 AND ativo=true AND id=ANY($2::int[])
+          ORDER BY id FOR UPDATE
+        )
+        UPDATE produtos p SET setor=$3
+        FROM alvos a
+        WHERE p.id=a.id AND p.loja_id=$1
+          AND (SELECT COUNT(*) FROM alvos)=cardinality($2::int[])
+        RETURNING p.id
+      `, [req.user.lojaId,unicos,nome]);
+      if (rowCount!==unicos.length) return res.status(409).json({ok:false,erro:'A seleção mudou. Reabra a lista e selecione os produtos novamente'});
+      publish('estoque',{type:'setores_produtos_atualizados'});
+      return res.json({ok:true,total:rowCount});
+    } catch (e) {
+      console.error('[produtos/setor-lote]',e.message);
+      return res.status(500).json({ok:false,erro:'Não foi possível atualizar os setores'});
     }
   });
 
