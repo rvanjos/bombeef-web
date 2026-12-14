@@ -69,7 +69,16 @@ function css(){
   const s=document.createElement('style');
   s.id='dre-workspace-v3-style';
   s.textContent=`
-  #dre-main-tabs{display:flex;align-items:center;gap:6px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:45;box-shadow:0 1px 6px rgba(0,0,0,.04)}
+  #dre-main-tabs{display:grid;gap:9px;padding:10px 14px;background:#fff;border-bottom:1px solid var(--border);position:relative;z-index:45;flex-shrink:0}
+  .dre-ws-tabs,.dre-ws-workbench,.dre-ws-imports,.dre-ws-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+  .dre-ws-heading{justify-content:space-between}
+  .dre-ws-heading h1{font-size:19px;line-height:1.2;margin:0;color:var(--text)}
+  .dre-ws-workbench{justify-content:space-between;padding:9px 10px;background:#f8f5f1;border:1px solid var(--border);border-radius:10px}
+  .dre-ws-imports button,.dre-ws-imports summary{font:inherit;font-size:12px;font-weight:700;min-height:36px;cursor:pointer}
+  .dre-ws-upload{border:1px solid var(--border);background:#fff;color:var(--red);border-radius:8px;padding:7px 11px}
+  .dre-ws-upload.primary{background:var(--red);border-color:var(--red);color:#fff}
+  .dre-ws-upload:hover{box-shadow:inset 0 0 0 1px currentColor}
+  .dre-ws-view-hint{font-size:11px;color:var(--muted);margin:0}
   .dre-main-tab{border:1px solid var(--border);background:#fff;border-radius:8px;padding:7px 12px;font-weight:700;font-size:12px;cursor:pointer;color:var(--text)}
   .dre-main-tab:hover{border-color:var(--red);color:var(--red)}
   .dre-main-tab.active{background:var(--red);color:#fff;border-color:var(--red)}
@@ -87,11 +96,10 @@ function css(){
   body.dre-view-demonstrativo #painel-pendencias,body.dre-view-demonstrativo .prog,body.dre-view-demonstrativo #aviso-modo-dre{display:none!important}
   body.dre-view-demonstrativo .dre-hd button:last-child{display:none}
   #painel-cartoes{display:none!important}
-  #dre-main-tabs{flex-wrap:wrap;flex-shrink:0}
   #dre-periodo{padding:6px;border:1px solid var(--border);border-radius:7px;max-width:145px}
   #dre-actions{position:relative}
-  #dre-actions summary{cursor:pointer;list-style:none;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:12px}
-  #dre-actions>div{position:absolute;left:0;top:100%;min-width:210px;background:#fff;border:1px solid var(--border);border-radius:10px;padding:6px;box-shadow:0 8px 24px #0002;z-index:70}
+  #dre-actions summary{cursor:pointer;list-style:none;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;display:flex;align-items:center}
+  #dre-actions>div{position:absolute;right:0;top:calc(100% + 4px);min-width:210px;background:#fff;border:1px solid var(--border);border-radius:10px;padding:6px;box-shadow:0 8px 24px #0002;z-index:70}
   #dre-actions button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:9px;border-radius:5px;cursor:pointer;font-size:12px}
   #dre-actions button:hover{background:#f8f4f0}
   .mbg{padding:12px;box-sizing:border-box}
@@ -168,7 +176,7 @@ function css(){
   .dld-actions{display:flex;gap:7px;flex-wrap:wrap}
   .dld-warning{padding:9px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;font-size:10px;margin-bottom:10px}
 
-  .dre-ws-context{display:flex;flex-wrap:wrap;align-items:end;gap:8px;width:100%;padding-top:4px}
+  .dre-ws-context{display:flex;flex-wrap:wrap;align-items:end;gap:7px;min-width:0}
   .dre-ws-context label{display:grid;gap:3px;font-size:11px;color:var(--muted)}
   .dre-ws-context input,.dre-ws-context select,.dre-ws-context button{min-height:34px}
   .dre-ws-context select{max-width:100%}
@@ -188,7 +196,9 @@ function css(){
     .dla-headrow>*:nth-child(6),.dla-row>*:nth-child(6){display:none}
   }
   @media(max-width:700px){
-    #dre-main-tabs{overflow:visible;padding:6px 8px}.dre-main-tab{white-space:nowrap;padding:6px 9px;font-size:11px}.dre-ws-tools{white-space:nowrap}
+    #dre-main-tabs{padding:8px;gap:7px}.dre-main-tab{padding:6px 9px;font-size:11px}.dre-ws-tools{white-space:nowrap}
+    .dre-ws-workbench{gap:8px;padding:8px}.dre-ws-imports{width:100%}
+    .dre-ws-imports button:not(#dre-actions button),#dre-actions summary{min-height:44px}
     #dre-lanc-area{padding:9px}.dla-top{flex-direction:column}.dla-kpis{grid-template-columns:1fr 1fr}.dla-filtros{grid-template-columns:1fr}
     .dla-headrow{display:none}.dla-row{grid-template-columns:28px minmax(0,1fr) auto;padding:9px}
     .dla-row>*{display:none!important}.dla-row>*:nth-child(1),.dla-row>*:nth-child(4),.dla-row>*:nth-child(7){display:block!important}
@@ -198,7 +208,8 @@ function css(){
     .dre-main-tab,.dre-ws-context input,.dre-ws-context select,.dre-ws-context button,.dla-cat,.dla-act button,.dla-filtros input,.dla-filtros select{min-height:44px}
     .dre-ws-context input,.dre-ws-context select,.dla-cat,.dla-filtros input,.dla-filtros select{font-size:16px}
     .dla-desc strong{white-space:normal}.dla-desc small{white-space:normal}
-    #dre-actions{position:static}#dre-actions>div{top:100%;left:8px;right:8px;min-width:0;max-height:50dvh;overflow:auto}
+    #dre-actions>div{max-height:50dvh;overflow:auto}
+    .dre-ws-imports{position:relative}#dre-actions{position:static}#dre-actions>div{left:0;right:0;min-width:0}
     #dre-actions summary,#dre-actions button{min-height:44px;display:flex;align-items:center}
     .dla-gh-right{display:none}.dld-grid{grid-template-columns:1fr}
   }`;
@@ -214,27 +225,37 @@ function nav(){
     ph.insertAdjacentElement('afterend',n);
   }
   n.innerHTML=`
-    <button class="dre-main-tab" data-v="demonstrativo">📊 Demonstrativo</button>
-    <button class="dre-main-tab" data-v="lancamentos">🧾 Lançamentos</button>
-    <button class="dre-main-tab" data-v="conferencia">🔎 Conferência</button>
-    <button class="dre-main-tab" data-v="conciliacao">🔗 Conciliação</button>
-    <button class="dre-main-tab" data-v="planejamento">📅 Planejamento</button>
-    <span class="dre-ws-spacer"></span>
-    <div class="dre-ws-context">
-    <label>Mês do DRE<input type="month" id="dre-periodo" value="${document.getElementById('f-mesref')?.value||''}"></label>
-    <label>Regime<select id="dre-ws-regime"><option value="comp">Competência</option><option value="caixa">Caixa</option></select></label>
-    <button class="dre-ws-tools" onclick="salvarTodos()">Salvar</button>
-    <span id="dre-ws-save" class="dre-ws-save" role="status"></span>
+    <div class="dre-ws-heading">
+      <h1>DRE</h1>
+      <div class="dre-ws-imports">
+        <button type="button" class="dre-ws-upload primary" title="OFX, OFC, Excel ou CSV" onclick="document.getElementById('f-ofx').click()">Importar extrato OFX</button>
+        <button type="button" class="dre-ws-upload" onclick="document.getElementById('f-cc').click()">Importar fatura de cartão</button>
+        <details id="dre-actions"><summary>Mais ações ▾</summary><div>
+          <button onclick="abrirControleFaturas()">Faturas e classificações</button>
+          <button onclick="abrirManual()">Novo lançamento</button>
+          <button onclick="abrirAuditoriaDREFranquia()">Auditar envio</button>
+          <button onclick="gerarExcelDRE()">Exportar Excel</button>
+          <button onclick="abrirSessoes()">Histórico de sessões</button>
+        </div></details>
+      </div>
     </div>
-    <details id="dre-actions"><summary>Importar e ações ▾</summary><div>
-      <button onclick="document.getElementById('f-ofx').click()">Importar extrato</button>
-      <button onclick="document.getElementById('f-cc').click()">Enviar fatura de cartão</button>
-      <button onclick="abrirControleFaturas()">Faturas e classificações</button>
-      <button onclick="abrirManual()">Novo lançamento</button>
-      <button onclick="abrirAuditoriaDREFranquia()">Auditar envio</button>
-      <button onclick="gerarExcelDRE()">Exportar Excel</button>
-      <button onclick="abrirSessoes()">Histórico de sessões</button>
-    </div></details>`;
+    <nav class="dre-ws-tabs" aria-label="Seções do DRE">
+      <button class="dre-main-tab" data-v="demonstrativo" title="Consulte receitas, despesas e resultado por mês.">📊 Demonstrativo</button>
+      <button class="dre-main-tab" data-v="lancamentos" title="Busque, edite e classifique os lançamentos.">🧾 Lançamentos</button>
+      <button class="dre-main-tab" data-v="conferencia" title="Revise pendências, inconsistências e possíveis duplicidades.">🔎 Conferência</button>
+      <button class="dre-main-tab" data-v="conciliacao" title="Confira vínculos entre extratos, boletos e faturas.">🔗 Conciliação</button>
+      <button class="dre-main-tab" data-v="planejamento" title="Consulte metas e previsões do DRE.">📅 Planejamento</button>
+      <span class="dre-ws-spacer"></span>
+    </nav>
+    <div class="dre-ws-workbench">
+      <div class="dre-ws-context">
+        <label>Mês do DRE<input type="month" id="dre-periodo" value="${document.getElementById('f-mesref')?.value||''}"></label>
+        <label>Regime<select id="dre-ws-regime"><option value="comp">Competência</option><option value="caixa">Caixa</option></select></label>
+        <button class="dre-ws-tools" onclick="salvarTodos()">Salvar DRE</button>
+        <span id="dre-ws-save" class="dre-ws-save" role="status"></span>
+      </div>
+      <p class="dre-ws-view-hint" id="dre-ws-view-hint"></p>
+    </div>`;
   const regime=n.querySelector('#dre-ws-regime'),original=document.getElementById('dre-modo');
   if(original){
     regime.value=original.value;
@@ -269,6 +290,8 @@ function marcarTab(){
     const ativo=b.dataset.v===st.view;
     b.classList.toggle('active',ativo);
     if(ativo)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    const hint=document.getElementById('dre-ws-view-hint');
+    if(ativo&&hint)hint.textContent=b.title;
   });
 }
 
