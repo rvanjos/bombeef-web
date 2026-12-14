@@ -882,7 +882,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
       <iframe class="module-frame" id="iframe-ponto" data-src="ponto.html?v=escala5x2"></iframe>
     </div>
     <div class="frame-container" id="frame-rh">
-      <iframe class="module-frame" id="iframe-rh" src=""  data-src="rh.html?v=escala5x2"></iframe>
+      <iframe class="module-frame" id="iframe-rh" src=""  data-src="rh.html?v=jornada-guiada"></iframe>
     </div>
     <div class="frame-container" id="frame-promocoes">
       <iframe class="module-frame" id="iframe-promocoes" data-src="gestao-kits.html"></iframe>
@@ -1238,7 +1238,7 @@ function filtrarTabs() {
   // Iframe de RH: admin vê rh.html completo, demais veem rh-funcionario.html
   const ifrRH = document.getElementById('iframe-rh');
   if (ifrRH) {
-    const rhSrc = usuario?.perfil === 'admin' ? 'rh.html?v=escala5x2' : 'rh-funcionario.html?v=escala5x2';
+    const rhSrc = usuario?.perfil === 'admin' ? 'rh.html?v=jornada-guiada' : 'rh-funcionario.html?v=escala5x2';
     if (!ifrRH.src.endsWith(rhSrc)) ifrRH.src = rhSrc;
   }
 

@@ -264,10 +264,43 @@ main{padding:16px;background:#f8f6f3}
 @media(max-width:600px){.ja-day{grid-template-columns:1fr 70px}.ja-day .ja-time,.ja-day .ja-int{grid-column:span 1}.ja-grid{display:block}.ja-card{margin-bottom:10px}}
 </style>
 <style>
-.rh-nav-grupos{gap:12px;padding:6px 10px;overflow-x:auto;scrollbar-width:thin}
-.rh-nav-grupo{flex:none}.rh-nav-grupo>span{font-size:10px;font-weight:800;color:var(--muted)}
-.rh-nav-grupo>div{display:flex}.rh-nav-grupo:has(>div>.tab:not([style*="display:none"]):not([style*="display: none"])){display:block}
-@media(max-width:700px){.rh-nav-grupo .tab{min-height:44px}.rh-nav-grupos{padding-inline:8px}}
+/* Navegação do RH: áreas no primeiro nível, destinos no segundo. */
+.rh-nav-grupos.tabs{display:block;position:static;padding:10px;background:#fff;border:1px solid var(--border);border-radius:12px;margin-bottom:12px;overflow:visible}
+.rh-nav-areas{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}
+.rh-nav-area{border:1px solid var(--border);color:var(--text);background:#faf7f4;padding:8px 12px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.rh-nav-area[aria-pressed=true]{background:#8b0000;color:#fff;border-color:#8b0000}
+.rh-nav-grupos:not(:has([data-rh-grupo="folha"] .tab:not([style*="display:none"]):not([style*="display: none"]))) [data-rh-area="folha"],
+.rh-nav-grupos:not(:has([data-rh-grupo="jornada"] .tab:not([style*="display:none"]):not([style*="display: none"]))) [data-rh-area="jornada"],
+.rh-nav-grupos:not(:has([data-rh-grupo="equipe"] .tab:not([style*="display:none"]):not([style*="display: none"]))) [data-rh-area="equipe"]{display:none}
+.rh-nav-grupo:not(.ativo){display:none}
+.rh-nav-grupo>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:6px}
+.rh-nav-grupo .tab{display:block;min-width:0;white-space:normal;text-align:left;border:1px solid var(--border);border-radius:8px;background:#fff;padding:7px 9px;font-size:12px;line-height:1.4;color:var(--text)}
+.rh-nav-grupo .tab small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+.rh-nav-grupo .tab.active{border-color:#d59696;color:#8b0000;background:#fff5f5}
+.rh-nav-grupo .tab:focus-visible,.rh-nav-area:focus-visible{outline:2px solid #8b0000;outline-offset:2px}
+.rh-nav-aviso{display:none;vertical-align:middle;width:7px;height:7px;border-radius:50%;margin-left:4px;background:#c71625}
+.rh-nav-grupos:has(#badge-pendentes:not([style*="display: none"]):not([style*="display:none"])) [data-rh-area="folha"] .rh-nav-aviso,
+.rh-nav-grupos:has(#badge-docs:not([style*="display: none"]):not([style*="display:none"])) [data-rh-area="equipe"] .rh-nav-aviso{display:inline-block}
+#ja-editor[hidden],#ja-aviso[hidden]{display:none!important}
+#tab-jornada .ja-hero{align-items:flex-end}
+.ja-func-field{display:grid;gap:4px;flex:0 1 310px;font-size:12px;font-weight:700;min-width:0}
+.ja-flow{display:grid;gap:14px}
+.ja-step{padding:12px;border:1px solid #eee4dc;border-radius:9px;min-width:0}
+.ja-step h5,.ja-step summary{font-size:13px;font-weight:700}
+.ja-step p,.ja-card-note{font-size:12px;margin:5px 0 8px;color:var(--muted)}
+.ja-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;margin:8px 0;align-items:end}
+.ja-fields label,.ja-modelo label{display:grid;gap:4px;font-size:11px;font-weight:700;min-width:0}
+.ja-fields input,.ja-fields select,.ja-modelo select,.ja-func-field select,.ja-excecao input,.ja-excecao select,#eq-periodo,#eq-inicio{width:100%;min-width:0;max-width:100%;padding:8px;border:1px solid var(--border);border-radius:7px;color:var(--text);background:#fff;font:inherit;font-size:12px}
+#eq-periodo,#eq-inicio,.ja-excecao input,.ja-excecao select{width:auto}
+.ja-modelo{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:8px}.ja-modelo label{flex:1 1 230px}
+.ja-day-label{min-width:0;display:grid;gap:3px}.ja-day-label span{font-size:10px;color:var(--muted)}
+.ja-day:has(.ja-folga:checked){background:#fff9ef}
+.ja-rodape{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+#ja-previa:empty{display:none}
+#ja-previa details{padding:8px;border-bottom:1px solid #eee4dc}
+#ja-previa summary{cursor:pointer;font-weight:700}
+@media(max-width:1100px){#ja-editor.ja-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.rh-nav-grupo>div{grid-template-columns:repeat(2,minmax(0,1fr))}.rh-nav-area,.rh-nav-grupo .tab{min-height:44px}.ja-day{grid-template-columns:minmax(0,1fr) 70px}.ja-day .ja-day-label{grid-column:auto}.ja-day .ja-day-label:last-child{grid-column:1/-1}.ja-form{grid-template-columns:1fr!important}.ja-card-body{padding:10px}}
 </style></head>
 <body>
 <script src="/js/api.js"></script>
@@ -283,13 +316,26 @@ main{padding:16px;background:#f8f6f3}
   </div>
 </div>
 <main>
-  <div class="tabs rh-nav-grupos" aria-label="Áreas do RH">
-    <div class="rh-nav-grupo" role="group" aria-label="Folha e relatórios"><span aria-hidden="true">Folha e relatórios</span><div><button class="tab active" onclick="showTab('folha')">📋 Folha Mensal</button><button class="tab" id="tab-btn-aprovacoes" onclick="showTab('aprovacoes')" style="display:none">
-      ✅ Aprovações <span id="badge-pendentes" style="display:none;background:var(--red);color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;margin-left:4px">0</span>
-    </button><button class="tab" id="tab-btn-historico" onclick="showTab('historico')" style="display:none">📜 Histórico</button><button class="tab" id="tab-btn-meus" onclick="showTab('meus')" style="display:none">📝 Meus Lançamentos</button><button class="tab" id="tab-btn-meta-fds" onclick="showTab('meta-fds')" style="display:none">🎯 Premiação FDS</button><button class="tab" onclick="showTab('relatorio')">📄 Relatório</button></div></div>
-    <div class="rh-nav-grupo" role="group" aria-label="Jornada"><span aria-hidden="true">Jornada</span><div><button class="tab" id="tab-btn-ponto" onclick="showTab('ponto')" style="display:none">⏱️ Ponto</button><button class="tab" id="tab-btn-jornada" onclick="showTab('jornada')" style="display:none">🗓️ Jornada e Ausências</button><button class="tab" onclick="showTab('escala')">📅 Escala de Domingos</button></div></div>
-    <div class="rh-nav-grupo" role="group" aria-label="Documentos e acessos"><span aria-hidden="true">Documentos e acessos</span><div><button class="tab" id="tab-btn-documentos" onclick="showTab('documentos')" style="display:none">📁 Documentos <span id="badge-docs" style="display:none;background:var(--red);color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:3px">0</span></button><button class="tab" id="tab-btn-acessos" onclick="showTab('acessos')" style="display:none">🔐 Acessos</button></div></div>
-  </div>
+<nav class="tabs rh-nav-grupos" aria-label="Navegação do RH">
+    <div class="rh-nav-areas" aria-label="Áreas do RH"><button type="button" class="rh-nav-area" data-rh-area="folha" aria-pressed="true" onclick="abrirAreaRH('folha')">Folha e lançamentos<span class="rh-nav-aviso" aria-label="Há pendências"></span></button><button type="button" class="rh-nav-area" data-rh-area="jornada" aria-pressed="false" onclick="abrirAreaRH('jornada')">Escalas e ponto<span class="rh-nav-aviso" aria-label="Há pendências"></span></button><button type="button" class="rh-nav-area" data-rh-area="equipe" aria-pressed="false" onclick="abrirAreaRH('equipe')">Documentos e acessos<span class="rh-nav-aviso" aria-label="Há pendências"></span></button></div>
+    <div class="rh-nav-grupo ativo" data-rh-grupo="folha" role="group" aria-label="Folha e lançamentos"><div>
+      <button class="tab active" onclick="showTab('folha')" aria-current="page">Folha mensal<small>Valores e fechamento do mês</small></button>
+      <button class="tab" id="tab-btn-aprovacoes" onclick="showTab('aprovacoes')" style="display:none">Aprovar lançamentos <span id="badge-pendentes" style="display:none;background:var(--red);color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;margin-left:4px">0</span><small>Pendências enviadas ao RH</small></button>
+      <button class="tab" id="tab-btn-historico" onclick="showTab('historico')" style="display:none">Histórico de lançamentos<small>Registros e decisões anteriores</small></button>
+      <button class="tab" id="tab-btn-meus" onclick="showTab('meus')" style="display:none">Meus lançamentos<small>Registrar e acompanhar solicitações</small></button>
+      <button class="tab" id="tab-btn-meta-fds" onclick="showTab('meta-fds')" style="display:none">Premiação de fim de semana<small>Regras e acompanhamento da meta</small></button>
+      <button class="tab" onclick="showTab('relatorio')">Relatórios do RH<small>Consultar e exportar dados do RH</small></button>
+    </div></div>
+    <div class="rh-nav-grupo" data-rh-grupo="jornada" role="group" aria-label="Escalas e ponto"><div>
+      <button class="tab" id="tab-btn-jornada" onclick="showTab('jornada')" style="display:none">Configurar escala 5×2<small>Horários, folgas, férias e afastamentos</small></button>
+      <button class="tab" id="tab-btn-ponto" onclick="showTab('ponto')" style="display:none">Conferir ponto<small>Batidas, ajustes e cartão de ponto</small></button>
+      <button class="tab" onclick="showTab('escala')">Rodízio de domingos<small>Consultar os domingos por funcionário</small></button>
+    </div></div>
+    <div class="rh-nav-grupo" data-rh-grupo="equipe" role="group" aria-label="Documentos e acessos"><div>
+      <button class="tab" id="tab-btn-documentos" onclick="showTab('documentos')" style="display:none">Documentos do RH <span id="badge-docs" style="display:none;background:var(--red);color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:3px">0</span><small>Arquivos e ciência dos funcionários</small></button>
+      <button class="tab" id="tab-btn-acessos" onclick="showTab('acessos')" style="display:none">Histórico de acessos<small>Logins e sessões do sistema</small></button>
+    </div></div>
+  </nav>
 
   <!-- ── TAB FOLHA ── -->
   <div id="tab-folha" class="tab-content active">
@@ -503,14 +549,15 @@ main{padding:16px;background:#f8f6f3}
   <!-- ── TAB JORNADA E AUSÊNCIAS (gestão) ── -->
   <div id="tab-jornada" class="tab-content">
     <div class="ja-hero">
-      <div><h3>🗓️ Jornada, Férias e Afastamentos</h3><p>Centralize a jornada semanal e os períodos em que o funcionário não deve gerar falta ou hora extra.</p></div>
-      <select id="ja-func" onchange="carregarJornadaAusencias()" style="min-width:260px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font:inherit">
-        <option value="">Selecione um funcionário...</option>
-      </select>
+      <div><h3>Configurar escala e ausências</h3><p>Escolha um funcionário para definir a jornada que será usada pelo ponto.</p></div>
+      <label class="ja-func-field">1. Escolher funcionário
+        <select id="ja-func" onchange="carregarJornadaAusencias()"><option value="">Selecione um funcionário...</option></select>
+      </label>
     </div>
     <section class="ja-card" style="margin:0 0 14px">
       <details style="padding:12px">
-        <summary>Escala publicada da equipe</summary>
+        <summary><strong>Consultar escala publicada da equipe</strong></summary>
+        <p class="ja-card-note">Veja o que já está em vigor ou programado. Esta consulta não altera a jornada.</p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0">
           <label>Data de referência <input type="date" id="eq-inicio"></label>
           <select aria-label="Período da equipe" id="eq-periodo"><option value="semana">Semana</option><option value="mes">Mês</option></select>
@@ -520,54 +567,70 @@ main{padding:16px;background:#f8f6f3}
         <div id="eq-resultado" style="overflow:auto" aria-live="polite"></div>
       </details>
     </section>
-    <div class="ja-grid">
+    <div id="ja-aviso" class="ja-card ja-card-body" role="status">Selecione um funcionário para ver os horários, as folgas e os afastamentos.</div>
+    <div class="ja-grid" id="ja-editor" hidden>
       <section class="ja-card">
-        <div class="ja-card-head"><div><h4>⏱️ Jornada semanal</h4><small style="color:var(--muted)">Defina trabalho, folga, horários e intervalo por dia.</small></div><button class="btn btn-red" onclick="salvarJornadaRH()">💾 Salvar jornada</button></div>
-        <div class="ja-card-body">
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-            <label>Válida a partir de <input type="date" id="ja-vigencia" onchange="carregarJornadaAusencias()"></label>
-            <label>Rodízio de domingos <select id="ja-ciclo" onchange="jaRodizioMudou()"><option value="0">Conforme semana abaixo</option><option value="2">1 trabalha / 1 folga</option><option value="3">2 trabalham / 1 folga</option></select></label>
-            <label>Primeiro domingo trabalhado do ciclo <input type="date" id="ja-dom-base"></label>
-          </div>
-          <p style="font-size:12px;color:var(--muted)">Referência do modelo Valinhos: seg–qui 10h–19h, sex–sáb 9h–19h, dom 9h–14h. A jornada de cada funcionário é configurada abaixo.</p>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
-            <label>Regime <select id="ja-regime"><option value="personalizada">Personalizada</option><option value="6x1">6×1</option><option value="5x2">5×2</option></select></label>
-            <label>Meta semanal <input id="ja-meta" type="number" min="1" max="168" step="0.25" style="width:75px"> h</label>
-            <label>Limite planejado <input id="ja-limite" type="time"></label>
-            <label>Folgas por semana <input id="ja-folgas" type="number" min="0" max="7" style="width:55px"></label>
-            <label>Descanso mínimo <input id="ja-descanso" type="number" min="1" max="24" step="0.25" style="width:65px"> h</label>
-            <label>Máximo de dias seguidos <input id="ja-seguidos" type="number" min="1" max="31" style="width:55px"></label>
-
-            <label>Folga se trabalhar no domingo
-              <select id="ja-variavel"><option value="">Nenhuma</option><option value="1">Segunda</option><option value="2">Terça</option><option value="3">Quarta</option><option value="4">Quinta</option><option value="5">Sexta</option><option value="6">Sábado</option></select>
-            </label>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">
-            <select aria-label="Modelo inicial de Valinhos" id="ja-modelo">
-              <option value="">Modelo de Valinhos para conferência</option>
-              <option value="ter">Terça fixa · segunda variável · domingo a cada 3</option>
-              <option value="qua">Quarta fixa · quinta variável · domingo alternado (27/12 folga)</option>
-              <option value="seg">Segunda fixa · quinta variável · domingo alternado (20/12 folga)</option>
-            </select>
-            <button class="btn btn-gray" onclick="aplicarModelo5x2()">Preencher proposta</button>
-          </div>
-          <div id="ja-historico" style="font-size:11px;margin-bottom:10px"></div>
-          <div id="ja-dias"><div class="empty">Selecione um funcionário para configurar a jornada.</div></div>
-          <details style="margin-top:12px"><summary>Feriados e ajustes por data</summary>
-            <div id="ja-excecoes"></div><button type="button" class="btn btn-gray btn-sm" onclick="adicionarExcecaoRH()">＋ Ajuste por data</button>
-          </details>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-            <input id="ja-motivo" maxlength="160" placeholder="Motivo da alteração" aria-label="Motivo da alteração">
-            <button class="btn btn-gray" onclick="preverJornadaRH()">Ver prévia de 6 semanas</button>
-          </div>
-          <div id="ja-previa" aria-live="polite" style="margin-top:8px"></div>
-          <div style="margin-top:10px;padding:9px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:11px;color:#475569">
-            O Ponto desconsidera até 30 minutos de excedente total diário na apuração de horas extras. Acima disso, o excedente integral segue para aprovação.
-          </div>
+        <div class="ja-card-head"><div><h4>Jornada e escala</h4><small style="color:var(--muted)">As mudanças valem a partir da data escolhida. O histórico fica disponível.</small></div></div>
+        <div class="ja-card-body ja-flow">
+          <section class="ja-step">
+            <h5>2. Escolher a vigência e o modelo</h5>
+            <div class="ja-fields">
+              <label>Válida a partir de <input type="date" id="ja-vigencia" onchange="carregarJornadaAusencias()"></label>
+              <label>Regime <select id="ja-regime"><option value="personalizada">Personalizada</option><option value="6x1">6×1</option><option value="5x2">5×2</option></select></label>
+            </div>
+            <div class="ja-modelo">
+              <label>Modelo de Valinhos (opcional)
+                <select id="ja-modelo">
+                  <option value="">Escolha um modelo de folgas</option>
+                  <option value="ter">Terça fixa · domingo a cada 3 semanas</option>
+                  <option value="qua">Quarta fixa · domingo alternado (27/12 folga)</option>
+                  <option value="seg">Segunda fixa · domingo alternado (20/12 folga)</option>
+                </select>
+              </label>
+              <button class="btn btn-gray" onclick="aplicarModelo5x2()">Preencher proposta</button>
+            </div>
+            <p>O modelo só preenche os campos. A loja continua com a referência de Valinhos: seg–qui 10h–19h, sex–sáb 9h–19h, dom 9h–14h.</p>
+            <details><summary>Histórico de vigências</summary><p id="ja-historico"></p></details>
+          </section>
+          <section class="ja-step">
+            <h5>3. Definir horários e folgas</h5>
+            <p>Marque as folgas fixas e preencha entrada, saída e intervalo para os dias trabalhados.</p>
+            <div id="ja-dias"></div>
+            <details class="ja-step" style="margin-top:10px"><summary>Rodízio de domingos e segunda folga</summary>
+              <p>O dia informado em “Folga extra” vira folga apenas nas semanas em que a pessoa trabalha no domingo.</p>
+              <div class="ja-fields">
+                <label>Rodízio de domingos <select id="ja-ciclo" onchange="jaRodizioMudou()"><option value="0">Segue a jornada semanal</option><option value="2">Trabalha 1 / folga 1</option><option value="3">Trabalha 2 / folga 1</option></select></label>
+                <label>Primeiro domingo trabalhado do ciclo <input type="date" id="ja-dom-base"></label>
+                <label>Folga extra ao trabalhar domingo <select id="ja-variavel"><option value="">Nenhuma</option><option value="1">Segunda</option><option value="2">Terça</option><option value="3">Quarta</option><option value="4">Quinta</option><option value="5">Sexta</option><option value="6">Sábado</option></select></label>
+              </div>
+            </details>
+            <details class="ja-step" style="margin-top:8px"><summary>Metas e alertas de planejamento</summary>
+              <p>Esses limites orientam a conferência da escala. Diferenças de planejamento não viram faltas ou descontos.</p>
+              <div class="ja-fields">
+                <label>Meta semanal (horas) <input id="ja-meta" type="number" min="1" max="168" step="0.25"></label>
+                <label>Limite por dia (duração) <input id="ja-limite" type="time"></label>
+                <label>Folgas por semana <input id="ja-folgas" type="number" min="0" max="7"></label>
+                <label>Descanso mínimo (horas) <input id="ja-descanso" type="number" min="1" max="24" step="0.25"></label>
+                <label>Máximo de dias seguidos <input id="ja-seguidos" type="number" min="1" max="31"></label>
+              </div>
+            </details>
+            <details class="ja-step" style="margin-top:8px"><summary>Feriados e ajustes por data</summary>
+              <p>Defina uma exceção para um dia específico, como feriado adicional ou mudança de horário.</p>
+              <div id="ja-excecoes"></div><button type="button" class="btn btn-gray btn-sm" onclick="adicionarExcecaoRH()">＋ Ajuste por data</button>
+            </details>
+          </section>
+          <section class="ja-step">
+            <h5>4. Conferir e salvar</h5>
+            <p>Veja a prévia das próximas seis semanas antes de salvar a nova vigência.</p>
+            <div class="ja-fields"><label>Motivo da alteração <input id="ja-motivo" maxlength="160" placeholder="Ex.: implantação da escala 5×2"></label></div>
+            <div class="ja-rodape"><button class="btn btn-gray" onclick="preverJornadaRH()">Ver prévia de 6 semanas</button></div>
+            <div id="ja-previa" aria-live="polite" style="margin-top:8px"></div>
+            <div class="ja-rodape"><button class="btn btn-red" onclick="salvarJornadaRH()">Salvar jornada</button></div>
+          </section>
         </div>
       </section>
       <section class="ja-card">
-        <div class="ja-card-head"><div><h4>🏖️ Férias e afastamentos</h4><small style="color:var(--muted)">O período deixa de ser tratado como falta no ponto.</small></div></div>
+        <div class="ja-card-head"><div><h4>🏖️ Férias e afastamentos</h4><small style="color:var(--muted)">Registre férias, atestados e outras ausências do funcionário selecionado.</small></div></div>
         <div class="ja-card-body">
           <div class="ja-form" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <select id="ja-aus-tipo">
@@ -1591,14 +1654,27 @@ function fecharModal(id) {
   el.classList.remove('open');
   if (el.style.display !== '') el.style.display = 'none';
 }
+function ativarAreaRH(area){
+  document.querySelectorAll('[data-rh-grupo]').forEach(g=>g.classList.toggle('ativo',g.dataset.rhGrupo===area));
+  document.querySelectorAll('[data-rh-area]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.rhArea===area)));
+}
+function abrirAreaRH(area){
+  const grupo=document.querySelector('[data-rh-grupo="'+area+'"]');
+  if(!grupo)return;
+  const visiveis=[...grupo.querySelectorAll('.tab')].filter(b=>b.style.display!=='none');
+  const btn=visiveis.find(b=>b.classList.contains('active'))||visiveis[0];
+  if(btn&&!btn.classList.contains('active'))btn.click();
+}
 function showTab(t) {
   if (t === 'ponto') { setTimeout(inicializarAbaPonto, 50); }
   if (t === 'jornada') { setTimeout(inicializarJornadaRH, 50); }
   if (t === 'documentos') { setTimeout(inicializarDocumentosRH, 50); }
-  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-  // Ativa o botão correto
-  const btn = document.querySelector(`.tab[onclick="showTab('${t}')"]`);
-  if (btn) btn.classList.add('active');
+  document.querySelectorAll('.tab').forEach(b=>{b.classList.remove('active');b.removeAttribute('aria-current');});
+  const btn=document.querySelector(`.tab[onclick="showTab('${t}')"]`);
+  if(btn){
+    btn.classList.add('active');btn.setAttribute('aria-current','page');
+    ativarAreaRH(btn.closest('[data-rh-grupo]')?.dataset.rhGrupo);
+  }
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-'+t).classList.add('active');
   if (t === 'escala')     renderEscala();
@@ -2790,25 +2866,40 @@ async function inicializarJornadaRH(){
     sel.innerHTML='<option value="">Selecione um funcionário...</option>'+funcs.filter(f=>f.ativo!==false&&!f.freelancer).map(f=>'<option value="'+f.id+'">'+f.nome+' · '+(f.cargo||'')+'</option>').join('');
     _jaIniciado=true;
   }
-  if(sel.value) await carregarJornadaAusencias();
+  if(sel.value && (sel.value!==_jaAusFuncionario || document.getElementById('ja-editor').hidden)) await carregarJornadaAusencias();
 }
 
+let _jaRequisicao=0;
 async function carregarJornadaAusencias(){
-  const id=document.getElementById('ja-func').value;
-  if(_jaAusFuncionario!==id){limparEdicaoAusenciaRH();_jaAusencias.clear();_jaAusFuncionario=id;}
+  const seq=++_jaRequisicao,id=document.getElementById('ja-func').value;
+  const editor=document.getElementById('ja-editor'),aviso=document.getElementById('ja-aviso');
+  editor.hidden=false;editor.inert=true;aviso.hidden=false;
+  _jaPrevia=null;document.getElementById('ja-previa').replaceChildren();
+  if(_jaAusFuncionario!==id){
+    limparEdicaoAusenciaRH();_jaAusencias.clear();_jaAusFuncionario=id;
+    document.getElementById('ja-modelo').value='';
+  }
   const box=document.getElementById('ja-dias');
   const hoje=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const vigencia=document.getElementById('ja-vigencia');if(!vigencia.value)vigencia.value=hoje;vigencia.min=hoje;
-  if(!id){box.innerHTML='<div class="empty">Selecione um funcionário para configurar a jornada.</div>';document.getElementById('ja-aus-list').innerHTML='';return;}
+  if(!id){
+    editor.hidden=true;
+    aviso.textContent='Selecione um funcionário para ver os horários, as folgas e os afastamentos.';
+    document.getElementById('ja-aus-list').replaceChildren();
+    return;
+  }
+  aviso.textContent='Carregando jornada do funcionário…';
   const [cfg,aus]=await Promise.all([
     get('/api/ponto/jornada-config/'+id+'?data='+vigencia.value),
     get('/api/ponto/ausencias?status=todos&funcionario_id='+encodeURIComponent(id))
   ]);
-  if(!cfg.ok){box.innerHTML='<div class="empty">Não foi possível carregar a jornada.</div>';return;}
+  if(seq!==_jaRequisicao)return;
+  if(!cfg.ok){
+    editor.hidden=true;aviso.textContent='Não foi possível carregar a jornada. Selecione o funcionário novamente.';return;
+  }
+  aviso.hidden=true;editor.inert=false;
   const func=cfg.data?.funcionario||{};
   const versao=cfg.data?.versao,legado=cfg.data?.rodizio_legado;
-  if(document.getElementById('ja-func').value!==id)return;
-  _jaPrevia=null; document.getElementById('ja-previa').replaceChildren();
   const c=versao?.configuracao||{};
   const set=(nome,v)=>document.getElementById('ja-'+nome).value=v??'';
   set('regime',c.regime||'personalizada');set('meta',c.meta_min==null?'':c.meta_min/60);
@@ -2824,7 +2915,8 @@ async function carregarJornadaAusencias(){
   document.getElementById('ja-dom-base').value=base;
   document.getElementById('ja-historico').textContent='Versões registradas: '+((cfg.data?.historico||[]).map(v=>v.vigencia_inicio==='1900-01-01'?'Configuração anterior':v.vigencia_inicio).join(' · ')||'configuração anterior. Ao salvar, ela será preservada.');
   const mapa=new Map((cfg.data?.dias||[]).map(x=>[Number(x.dia_semana),x]));
-  box.innerHTML=_jaDiasNome.map((nome,dia)=>{
+  box.innerHTML=[1,2,3,4,5,6,0].map(dia=>{
+    const nome=_jaDiasNome[dia];
     const j=mapa.get(dia);
     const domingoNovo=dia===0&&(!versao||String(versao.vigencia_inicio).slice(0,10)==='1900-01-01');
     const folga=domingoNovo&&Number(document.getElementById('ja-ciclo').value)>0?false:(j?!!j.folga:false);
@@ -2834,9 +2926,9 @@ async function carregarJornadaAusencias(){
     return '<div class="ja-day" data-dia="'+dia+'">'+
       '<strong style="font-size:12px">'+nome+'</strong>'+
       '<label class="ja-switch"><input type="checkbox" class="ja-folga" '+(folga?'checked':'')+' onchange="jaAtualizarDia(this)"> Folga</label>'+
-      '<input class="ja-time ja-ent" type="time" value="'+ent+'" '+(folga?'disabled':'')+'>'+
-      '<input class="ja-time ja-sai" type="time" value="'+sai+'" '+(folga?'disabled':'')+'>'+
-      '<input class="ja-int" type="number" min="0" max="180" value="'+inte+'" title="Intervalo em minutos" '+(folga?'disabled':'')+'>'+
+      '<label class="ja-day-label"><span>Entrada</span><input class="ja-time ja-ent" type="time" aria-label="Entrada: '+nome+'" value="'+ent+'" '+(folga?'disabled':'')+'></label>'+
+      '<label class="ja-day-label"><span>Saída</span><input class="ja-time ja-sai" type="time" aria-label="Saída: '+nome+'" value="'+sai+'" '+(folga?'disabled':'')+'></label>'+
+      '<label class="ja-day-label"><span>Intervalo (min)</span><input class="ja-int" type="number" min="0" max="180" value="'+inte+'" aria-label="Intervalo em minutos: '+nome+'" '+(folga?'disabled':'')+'></label>'+
     '</div>';
   }).join('');
   if(aus.ok)renderAusenciasRH(aus.data||[]);else document.getElementById('ja-aus-list').textContent='Não foi possível carregar os períodos. Recarregue para conferir.';
