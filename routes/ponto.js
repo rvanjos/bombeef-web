@@ -4,7 +4,7 @@
  */
 const express = require('express');
 const autenticar = require('../middleware/auth');
-const {validarEscala,resolverEscala,initEscalas,carregarEscalas,salvarEscala,iso}=require('../lib/ponto-escala');
+const {validarEscala,resolverEscala,initEscalas,carregarEscalas,salvarEscala,iso,calendarioEscala,resumirSemana,alertasEntreDias}=require('../lib/ponto-escala');
 const {validarPeriodo,editarAusencia}=require('../lib/ponto-ausencia');
 
 module.exports = function(pool) {
@@ -1074,6 +1074,66 @@ module.exports = function(pool) {
     }catch(e){res.status(500).json({ok:false,erro:e.message});}
   });
 
+  async function calendarioComAusencias(funcId,lojaId,dias){
+    const {rows}=await pool.query(`SELECT tipo,data_inicio,data_fim FROM ponto_ausencias
+      WHERE funcionario_id=$1 AND loja_id=$2 AND status='ativo' AND data_inicio<=$4 AND data_fim>=$3`,
+      [funcId,lojaId,dias[0].data,dias.at(-1).data]);
+    return dias.map(d=>{
+      const a=rows.find(a=>d.data>=iso(a.data_inicio)&&d.data<=iso(a.data_fim));
+      return a?{...d,ausencia:a.tipo,jornada_horas:0}:d;
+    });
+  }
+  r.post('/escalas/previa', async (req,res)=>{
+    if(!['admin','gestor'].includes(req.user?.perfil))return res.status(403).json({ok:false,erro:'Acesso restrito à gestão'});
+    try {
+      const id=Number(req.body.funcionario_id),loja=req.user.lojaId;
+      const cfg=validarEscala(req.body,dataSaoPaulo());
+      const {rows}=await pool.query('SELECT id FROM funcionarios WHERE id=$1 AND loja_id=$2 AND ativo=true AND COALESCE(freelancer,false)=false',[id,loja]);
+      if(!rows.length)return res.status(404).json({ok:false,erro:'Funcionário não encontrado'});
+      const versoes=await carregarEscalas(pool,loja);
+      const dias=await calendarioComAusencias(id,loja,calendarioEscala([{...cfg,id:0,funcionario_id:id,loja_id:loja}],id,loja,cfg.vigencia_inicio,42));
+      const semanas=[];
+      for(const d of dias){
+        if(!semanas.length||new Date(d.data+'T12:00:00Z').getUTCDay()===1)semanas.push([]);
+        semanas.at(-1).push(d);
+      }
+      res.json({ok:true,dias,alertas:alertasEntreDias(dias,cfg.configuracao),semanas:semanas.map(ds=>({inicio:ds[0].data,fim:ds.at(-1).data,...resumirSemana(ds,cfg.configuracao)})),
+        substitui:versoes.some(v=>Number(v.funcionario_id)===id&&iso(v.vigencia_inicio)===cfg.vigencia_inicio),
+        proximas_vigencias:versoes.filter(v=>Number(v.funcionario_id)===id&&iso(v.vigencia_inicio)>cfg.vigencia_inicio).map(v=>iso(v.vigencia_inicio))});
+    } catch(e){res.status(e.code?500:400).json({ok:false,erro:e.code?'Não foi possível gerar a prévia':e.message});}
+  });
+  r.get('/escalas/equipe', async (req,res)=>{
+    if(!['admin','gestor'].includes(req.user?.perfil))return res.status(403).json({ok:false,erro:'Acesso restrito à gestão'});
+    const de=String(req.query.de||''),dt=new Date(de+'T12:00:00Z'),quantidade=Number(req.query.dias||7);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(de)||!Number.isFinite(+dt)||iso(dt)!==de||!Number.isInteger(quantidade)||quantidade<1||quantidade>31)
+      return res.status(400).json({ok:false,erro:'Período inválido'});
+    try{
+      const loja=req.user.lojaId;
+      const {rows}=await pool.query('SELECT id,nome FROM funcionarios WHERE loja_id=$1 AND ativo=true AND COALESCE(freelancer,false)=false ORDER BY nome',[loja]);
+      const vs=await carregarEscalas(pool,loja);
+      const ate=iso(new Date(Date.parse(de)+(quantidade-1)*86400000));
+      const {rows:ausencias}=await pool.query("SELECT funcionario_id,tipo,data_inicio,data_fim FROM ponto_ausencias WHERE loja_id=$1 AND status='ativo' AND data_inicio<=$3 AND data_fim>=$2",[loja,de,ate]);
+      res.json({ok:true,equipe:rows.map(f=>({...f,dias:calendarioEscala(vs,f.id,loja,de,quantidade).map(d=>{
+        const a=ausencias.find(a=>Number(a.funcionario_id)===Number(f.id)&&d.data>=iso(a.data_inicio)&&d.data<=iso(a.data_fim));
+        return a?{...d,ausencia:a.tipo,jornada_horas:0}:d;
+      })}))});
+    }catch(e){res.status(500).json({ok:false,erro:'Não foi possível consultar a escala da equipe'});}
+  });
+  r.get('/minha-escala', async (req,res)=>{
+    const mes=String(req.query.mes||dataSaoPaulo().slice(0,7));
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes))return res.status(400).json({ok:false,erro:'Mês inválido'});
+    try{
+      const loja=req.user.lojaId;
+      const {rows:[f]}=await pool.query(`SELECT id FROM funcionarios WHERE usuario_id=$1 AND loja_id=$2
+        AND ativo=true AND COALESCE(freelancer,false)=false ORDER BY id LIMIT 1`,[req.user.id,loja]);
+      if(!f)return res.json({ok:true,dias:[]});
+      const quantidade=new Date(Date.UTC(Number(mes.slice(0,4)),Number(mes.slice(5)),0)).getUTCDate();
+      const dias=await calendarioComAusencias(f.id,loja,calendarioEscala(await carregarEscalas(pool,loja),f.id,loja,mes+'-01',quantidade));
+      res.json({ok:true,dias:dias.map(({data,folga,tipo,ausencia,horario_entrada,horario_saida,intervalo_min})=>
+        ({data,folga,tipo,ausencia,horario_entrada,horario_saida,intervalo_min}))});
+    }catch(e){res.status(500).json({ok:false,erro:'Não foi possível consultar sua escala'});}
+  });
+
   // ── GET /jornada-dia/:funcionario_id — jornada por dia da semana ──────────
   r.get('/jornada-dia/:funcionario_id', async (req, res) => {
     try {
@@ -1102,6 +1162,8 @@ module.exports = function(pool) {
   // ── GET /jornada-dia-hoje/:funcionario_id — retorna jornada do dia atual ──
   r.get('/jornada-dia-hoje/:funcionario_id', async (req, res) => {
     try {
+      if(!await podeRegistrarPara(req,req.params.funcionario_id))
+        return res.status(403).json({ok:false,erro:'Jornada indisponível para este usuário'});
       const escala=await escalaDia(Number(req.params.funcionario_id),req.user.lojaId,dataSaoPaulo());
       if(escala)return res.json({ok:true,data:escala});
       const diaSemana = Number(new Intl.DateTimeFormat('en-US',{timeZone:FUSO_NEGOCIO,weekday:'short'}).format(new Date())

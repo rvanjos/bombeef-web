@@ -123,10 +123,24 @@ header{background:var(--red);color:#fff;padding:14px 16px 12px;display:flex;alig
 <div class="tabs">
   <button class="tab active" onclick="showTab('lanc')">📝 Meus Lançamentos</button>
   <button class="tab" onclick="showTab('escala')">📅 Escala de Domingos</button>
+  <button class="tab" onclick="showTab('minha-escala')">Minha escala</button>
   <button class="tab" onclick="showTab('documentos')">📁 Meus documentos</button>
   <button class="tab" id="rh-meu-ponto" onclick="abrirMeuPonto()" hidden>⏱️ Meu ponto</button>
 </div>
 <div id="tab-documentos" class="tab-content"><div id="meus-documentos" style="padding:16px;max-width:1000px;margin:auto"></div></div>
+
+<section id="tab-minha-escala" class="tab-content">
+  <div style="padding:16px;max-width:900px;margin:auto">
+    <h2>Minha escala</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0">
+      <label>Mês <input id="me-escala-mes" type="month" onchange="carregarMinhaEscala()"></label>
+      <label>Exibir <select id="me-escala-periodo" onchange="carregarMinhaEscala()"><option value="mes">Mês inteiro</option><option value="semana">Semana</option></select></label>
+      <label id="me-escala-semana-wrap" hidden>Semana de referência <input id="me-escala-semana" type="date" onchange="carregarMinhaEscala()"></label>
+    </div>
+    <p id="me-escala-proxima" aria-live="polite"></p>
+    <div id="me-escala-dias" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px"></div>
+  </div>
+</section>
 
 <!-- ABA: LANÇAMENTOS -->
 <div id="tab-lanc" class="tab-content active">
@@ -317,10 +331,41 @@ function showTab(t){
   document.querySelector(`.tab[onclick="showTab('${t}')"]`)?.classList.add('active');
   document.getElementById('tab-'+t)?.classList.add('active');
   if(t==='escala') renderEscala();
+  if(t==='minha-escala') carregarMinhaEscala();
   if(t==='lanc')   carregarLanc();
   if(t==='documentos')RHDocumentosFuncionario.carregar(document.getElementById('meus-documentos'));
 }
 
+let carregamentoEscala=0;
+async function carregarMinhaEscala(){
+  const seq=++carregamentoEscala;
+  const hoje=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}),mes=document.getElementById('me-escala-mes');
+  if(!mes.value)mes.value=hoje.slice(0,7);
+  const dia=document.getElementById('me-escala-semana'),semanal=document.getElementById('me-escala-periodo').value==='semana';
+  document.getElementById('me-escala-semana-wrap').hidden=!semanal;
+  if(!dia.value)dia.value=hoje;
+  const centro=new Date(dia.value+'T12:00:00Z'),seg=new Date(+centro-((centro.getUTCDay()+6)%7)*86400000);
+  const ini=seg.toISOString().slice(0,10),fim=new Date(+seg+6*86400000).toISOString().slice(0,10);
+  const meses=semanal?[...new Set([ini.slice(0,7),fim.slice(0,7)])]:[mes.value];
+  const el=document.getElementById('me-escala-dias'),prox=document.getElementById('me-escala-proxima');
+  el.textContent='Carregando…';prox.textContent='';
+  const res=await Promise.all(meses.map(m=>get('/api/ponto/minha-escala?mes='+encodeURIComponent(m))));
+  if(seq!==carregamentoEscala)return;
+  if(res.some(r=>!r.ok)){el.textContent='Não foi possível carregar a escala.';return;}
+  const dias=res.flatMap(r=>r.dias||[]).filter(d=>(!semanal||d.data>=ini&&d.data<=fim)&&typeof d.folga==='boolean');
+  el.replaceChildren();
+  if(!dias.length){el.textContent='Nenhuma escala com vigência publicada para este período.';return;}
+  const folga=dias.find(d=>d.data>=hoje&&d.folga&&d.tipo!=='feriado'&&!d.ausencia);
+  if(folga)prox.textContent='Próxima folga neste período: '+fmtData(folga.data);
+  for(const d of dias){
+    const card=document.createElement('div'),titulo=document.createElement('strong'),detalhe=document.createElement('div');
+    card.style.cssText='padding:9px;border:1px solid #ddd;border-radius:8px;background:'+(d.tipo==='feriado'?'#fee2e2':d.folga?'#fef3c7':'#fff');
+    titulo.textContent=new Date(d.data+'T12:00:00Z').toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',timeZone:'UTC'});
+    detalhe.textContent=({ferias:'Férias',afastamento:'Afastamento',atestado:'Atestado',licenca:'Licença',outro:'Ausência justificada'}[d.ausencia])||
+      (d.tipo==='feriado'?'Feriado':d.folga?'Folga':d.horario_entrada?.slice(0,5)+'–'+d.horario_saida?.slice(0,5)+' · intervalo '+d.intervalo_min+' min');
+    card.append(titulo,detalhe);el.append(card);
+  }
+}
 function _navMes(selId,delta){ const sel=document.getElementById(selId); const[y,m]=sel.value.split('-').map(Number); const d=new Date(y,m-1+delta,1); sel.value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; }
 function mesAnterior(){ _navMes('sel-mes',-1); carregarLanc(); }
 function mesProximo() { _navMes('sel-mes', 1); carregarLanc(); }
