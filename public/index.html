@@ -1238,7 +1238,7 @@ function filtrarTabs() {
   // Iframe de RH: admin vê rh.html completo, demais veem rh-funcionario.html
   const ifrRH = document.getElementById('iframe-rh');
   if (ifrRH) {
-    const rhSrc = usuario?.perfil === 'admin' ? 'rh.html?v=jornada-guiada' : 'rh-funcionario.html?v=escala5x2';
+    const rhSrc = usuario?.perfil === 'admin' ? 'rh.html?v=jornada-guiada' : 'rh-funcionario.html?v=escala-visual';
     if (!ifrRH.src.endsWith(rhSrc)) ifrRH.src = rhSrc;
   }
 
