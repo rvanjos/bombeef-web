@@ -508,6 +508,18 @@ main{padding:16px;background:#f8f6f3}
         <option value="">Selecione um funcionário...</option>
       </select>
     </div>
+    <section class="ja-card" style="margin:0 0 14px">
+      <details style="padding:12px">
+        <summary>Escala publicada da equipe</summary>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0">
+          <label>Data de referência <input type="date" id="eq-inicio"></label>
+          <select aria-label="Período da equipe" id="eq-periodo"><option value="semana">Semana</option><option value="mes">Mês</option></select>
+          <button class="btn btn-gray" onclick="carregarEscalaEquipeRH()">Consultar</button>
+          <button id="eq-csv" class="btn btn-gray" onclick="exportarEscalaEquipeRH()" disabled>Baixar CSV</button>
+        </div>
+        <div id="eq-resultado" style="overflow:auto" aria-live="polite"></div>
+      </details>
+    </section>
     <div class="ja-grid">
       <section class="ja-card">
         <div class="ja-card-head"><div><h4>⏱️ Jornada semanal</h4><small style="color:var(--muted)">Defina trabalho, folga, horários e intervalo por dia.</small></div><button class="btn btn-red" onclick="salvarJornadaRH()">💾 Salvar jornada</button></div>
@@ -517,9 +529,38 @@ main{padding:16px;background:#f8f6f3}
             <label>Rodízio de domingos <select id="ja-ciclo" onchange="jaRodizioMudou()"><option value="0">Conforme semana abaixo</option><option value="2">1 trabalha / 1 folga</option><option value="3">2 trabalham / 1 folga</option></select></label>
             <label>Primeiro domingo trabalhado do ciclo <input type="date" id="ja-dom-base"></label>
           </div>
-          <p style="font-size:12px;color:var(--muted)">A configuração é compartilhada com o cartão de ponto, o calendário e a previsão da premiação. Ajuste os dias de folga e os horários para a escala 5x2 quando ela começar. Domingo trabalhado: configure 09:00–14:00 e o intervalo aplicável. Folgas atuais informadas: Jiu segunda, Lucas terça e Daniela quarta.</p>
+          <p style="font-size:12px;color:var(--muted)">Horário da loja: seg–qui 10h–19h, sex–sáb 9h–19h, dom 9h–14h. A jornada de cada funcionário é configurada abaixo.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+            <label>Regime <select id="ja-regime"><option value="personalizada">Personalizada</option><option value="6x1">6×1</option><option value="5x2">5×2</option></select></label>
+            <label>Meta semanal <input id="ja-meta" type="number" min="1" max="168" step="0.25" style="width:75px"> h</label>
+            <label>Limite planejado <input id="ja-limite" type="time"></label>
+            <label>Folgas por semana <input id="ja-folgas" type="number" min="0" max="7" style="width:55px"></label>
+            <label>Descanso mínimo <input id="ja-descanso" type="number" min="1" max="24" step="0.25" style="width:65px"> h</label>
+            <label>Máximo de dias seguidos <input id="ja-seguidos" type="number" min="1" max="31" style="width:55px"></label>
+
+            <label>Folga se trabalhar no domingo
+              <select id="ja-variavel"><option value="">Nenhuma</option><option value="1">Segunda</option><option value="2">Terça</option><option value="3">Quarta</option><option value="4">Quinta</option><option value="5">Sexta</option><option value="6">Sábado</option></select>
+            </label>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">
+            <select aria-label="Modelo inicial de Valinhos" id="ja-modelo">
+              <option value="">Modelo de Valinhos para conferência</option>
+              <option value="ter">Terça fixa · segunda variável · domingo a cada 3</option>
+              <option value="qua">Quarta fixa · quinta variável · domingo alternado (27/12 folga)</option>
+              <option value="seg">Segunda fixa · quinta variável · domingo alternado (20/12 folga)</option>
+            </select>
+            <button class="btn btn-gray" onclick="aplicarModelo5x2()">Preencher proposta</button>
+          </div>
           <div id="ja-historico" style="font-size:11px;margin-bottom:10px"></div>
           <div id="ja-dias"><div class="empty">Selecione um funcionário para configurar a jornada.</div></div>
+          <details style="margin-top:12px"><summary>Feriados e ajustes por data</summary>
+            <div id="ja-excecoes"></div><button type="button" class="btn btn-gray btn-sm" onclick="adicionarExcecaoRH()">＋ Ajuste por data</button>
+          </details>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <input id="ja-motivo" maxlength="160" placeholder="Motivo da alteração" aria-label="Motivo da alteração">
+            <button class="btn btn-gray" onclick="preverJornadaRH()">Ver prévia de 6 semanas</button>
+          </div>
+          <div id="ja-previa" aria-live="polite" style="margin-top:8px"></div>
           <div style="margin-top:10px;padding:9px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:11px;color:#475569">
             O Ponto desconsidera até 30 minutos de excedente total diário na apuração de horas extras. Acima disso, o excedente integral segue para aprovação.
           </div>
@@ -2766,6 +2807,17 @@ async function carregarJornadaAusencias(){
   if(!cfg.ok){box.innerHTML='<div class="empty">Não foi possível carregar a jornada.</div>';return;}
   const func=cfg.data?.funcionario||{};
   const versao=cfg.data?.versao,legado=cfg.data?.rodizio_legado;
+  if(document.getElementById('ja-func').value!==id)return;
+  _jaPrevia=null; document.getElementById('ja-previa').replaceChildren();
+  const c=versao?.configuracao||{};
+  const set=(nome,v)=>document.getElementById('ja-'+nome).value=v??'';
+  set('regime',c.regime||'personalizada');set('meta',c.meta_min==null?'':c.meta_min/60);
+  set('limite',c.limite_diario_min==null?'':String(Math.floor(c.limite_diario_min/60)).padStart(2,'0')+':'+String(c.limite_diario_min%60).padStart(2,'0'));
+  set('folgas',c.folgas_semanais);set('variavel',c.folga_variavel);set('motivo','');
+  set('descanso',c.descanso_min==null?'':c.descanso_min/60);set('seguidos',c.max_consecutivos);
+  document.getElementById('ja-excecoes').replaceChildren();
+  (c.excecoes||[]).filter(e=>e.data>=vigencia.value).forEach(adicionarExcecaoRH);
+
   document.getElementById('ja-ciclo').value=versao&&String(versao.vigencia_inicio).slice(0,10)!=='1900-01-01'?Number(versao.domingo_ciclo||0):(legado?.data_inicio?(legado.tipo_escala==='M'?3:2):0);
   let base=versao?.domingo_base?String(versao.domingo_base).slice(0,10):'';
   if(!base&&legado?.data_inicio){const t=new Date(String(legado.data_inicio).slice(0,10)+'T12:00:00Z');while(t.getUTCDay()!==0)t.setUTCDate(t.getUTCDate()+1);if(legado.primeiro_dia==='folga')t.setUTCDate(t.getUTCDate()+7);base=t.toISOString().slice(0,10);}
@@ -2797,16 +2849,117 @@ function jaRodizioMudou(){
   toast('Confira o intervalo do domingo e escolha o primeiro domingo trabalhado do ciclo.');
 }
 function jaAtualizarDia(chk){const row=chk.closest('.ja-day');row.querySelectorAll('input:not(.ja-folga)').forEach(i=>i.disabled=chk.checked);}
-async function salvarJornadaRH(){
-  const id=document.getElementById('ja-func').value;if(!id){toast('Selecione um funcionário');return;}
+let _eqEscala=[];
+const diasEscalaLabel={ferias:'Férias',afastamento:'Afastamento',licenca:'Licença',atestado:'Atestado',outro:'Ausência',feriado:'Feriado'};
+function rotuloEscalaEquipe(d){
+  if(d.ausencia)return diasEscalaLabel[d.ausencia]||'Ausência';
+  if(d.tipo==='feriado')return 'Feriado';
+  if(d.folga)return 'Folga';
+  if(!d.horario_entrada||!d.horario_saida)return 'Sem escala';
+  return d.horario_entrada.slice(0,5)+'–'+d.horario_saida.slice(0,5)+' · '+d.intervalo_min+' min intervalo';
+}
+async function carregarEscalaEquipeRH(){
+  const el=document.getElementById('eq-resultado'),csv=document.getElementById('eq-csv');
+  const input=document.getElementById('eq-inicio');input.value ||= new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+  const t=new Date(input.value+'T12:00:00Z'),mensal=document.getElementById('eq-periodo').value==='mes';
+  const periodo=mensal?input.value.slice(0,7)+'-01':new Date(+t-((t.getUTCDay()+6)%7)*86400000).toISOString().slice(0,10);
+  const quantidade=mensal?new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate():7;
+  el.textContent='Carregando…';csv.disabled=true;_eqEscala=[];
+  const d=await get('/api/ponto/escalas/equipe?de='+periodo+'&dias='+quantidade);
+  if(!d.ok){el.textContent=d.erro||'Não foi possível carregar a escala.';return;}
+  _eqEscala=d.equipe||[];
+  if(!_eqEscala.length){el.textContent='Nenhum funcionário ativo.';return;}
+  const datas=_eqEscala[0].dias.map(d=>d.data);
+  el.innerHTML='<table class="tbl"><thead><tr><th>Equipe</th>'+datas.map(x=>'<th>'+x.slice(8,10)+'/'+x.slice(5,7)+'</th>').join('')+'</tr></thead><tbody>'+
+    _eqEscala.map(f=>'<tr><th style="text-align:left;min-width:140px">'+jaAusEsc(f.nome)+'</th>'+f.dias.map(d=>'<td style="min-width:100px;padding:7px;background:'+(d.tipo==='feriado'?'#fee2e2':d.folga?'#fef3c7':'transparent')+'">'+jaAusEsc(rotuloEscalaEquipe(d))+'</td>').join('')+'</tr>').join('')+
+    '<tr><th>Equipe escalada</th>'+datas.map((_,i)=>'<td>'+_eqEscala.filter(f=>f.dias[i].horario_entrada&&!f.dias[i].folga&&!f.dias[i].ausencia).length+'</td>').join('')+'</tr></tbody></table>';
+  csv.disabled=false;
+}
+function exportarEscalaEquipeRH(){
+  const filas=[['Funcionário','Data','Jornada'],..._eqEscala.flatMap(f=>f.dias.map(d=>[f.nome,d.data,rotuloEscalaEquipe(d)]))];
+  const celula=v=>{const s=String(v);return '"'+(/^[=+@-]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';};
+  const url=URL.createObjectURL(new Blob(['\uFEFF'+filas.map(row=>row.map(celula).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='escala-bom-beef.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),500);
+}
+let _jaPrevia=null,_jaSalvando=false;
+function adicionarExcecaoRH(e={}){
+  const row=document.createElement('div');row.className='ja-excecao';
+  row.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
+  row.innerHTML='<input type="date" aria-label="Data do ajuste"><select aria-label="Tipo"><option value="feriado">Feriado adicional</option><option value="folga">Folga</option><option value="trabalho">Trabalho</option></select><input placeholder="Motivo" maxlength="160" aria-label="Motivo"><input type="time" aria-label="Entrada"><input type="time" aria-label="Saída"><input type="number" min="0" max="180" value="60" aria-label="Intervalo em minutos" style="width:70px"><button type="button" class="btn btn-gray btn-sm">Remover</button>';
+  const [data,tipo,motivo,ent,sai,int,remover]=row.children;
+  data.value=e.data||'';tipo.value=e.tipo||'feriado';motivo.value=e.motivo||'';
+  ent.value=e.horario_entrada||'';sai.value=e.horario_saida||'';int.value=e.intervalo_min??60;
+  tipo.onchange=()=>{ent.hidden=sai.hidden=int.hidden=tipo.value!=='trabalho';};
+  tipo.onchange();remover.onclick=()=>row.remove();document.getElementById('ja-excecoes').append(row);
+}
+function aplicarModelo5x2(){
+  const v=id=>document.getElementById('ja-'+id);
+  const m=v('modelo').value,def={ter:[2,1,3,'2026-12-06'],qua:[3,4,2,'2026-12-20'],seg:[1,4,2,'2026-12-13']}[m];
+  if(!def||!document.querySelector('#ja-dias .ja-day')){toast('Escolha um funcionário e um modelo.');return;}
+  if(!confirm('Preencher proposta para o funcionário selecionado? Os dados ainda não serão salvos.'))return;
+  const [fixa,variavel,ciclo,base]=def;
+  v('regime').value='5x2';v('meta').value='42';v('limite').value='08:24';v('folgas').value='2';
+  v('descanso').value='11';v('seguidos').value='6';
+  v('variavel').value=variavel;v('ciclo').value=ciclo;v('dom-base').value=base;v('motivo').value='Implantação da escala 5×2';
+  for(const row of document.querySelectorAll('#ja-dias .ja-day')){
+    const dia=Number(row.dataset.dia),chk=row.querySelector('.ja-folga');
+    chk.checked=dia===fixa;jaAtualizarDia(chk);
+    row.querySelector('.ja-ent').value=dia===0||dia>=5?'09:00':'10:00';
+    row.querySelector('.ja-sai').value=dia===0?'14:00':'19:00';
+    row.querySelector('.ja-int').value=dia===0?15:dia>=5?96:60;
+  }
+  for(const [data,motivo] of [['2026-12-25','Natal · loja fechada'],['2027-01-01','Ano-Novo · somente proprietários']]){
+    if(data>=v('vigencia').value&&![...v('excecoes').children].some(r=>r.children[0].value===data))
+      adicionarExcecaoRH({data,tipo:'feriado',motivo});
+  }
+  preverJornadaRH();
+}
+function dadosJornadaRH(){
+  const v=id=>document.getElementById('ja-'+id).value, opt=id=>v(id)===''?null:Number(v(id));
   const dias=[...document.querySelectorAll('#ja-dias .ja-day')].map(row=>({
     dia_semana:Number(row.dataset.dia),folga:row.querySelector('.ja-folga').checked,
     horario_entrada:row.querySelector('.ja-ent').value,horario_saida:row.querySelector('.ja-sai').value,
-    intervalo_min:Number(row.querySelector('.ja-int').value||0),
-    jornada_horas:Math.max(0,((()=>{const a=row.querySelector('.ja-ent').value.split(':').map(Number),b=row.querySelector('.ja-sai').value.split(':').map(Number);return ((b[0]*60+b[1])-(a[0]*60+a[1])-Number(row.querySelector('.ja-int').value||0))/60;})()))
+    intervalo_min:Number(row.querySelector('.ja-int').value||0)
   }));
-  const d=await put('/api/ponto/jornada-dia/'+id,{dias,vigencia_inicio:document.getElementById('ja-vigencia').value,domingo_ciclo:Number(document.getElementById('ja-ciclo').value),domingo_base:document.getElementById('ja-dom-base').value});
-  if(!d.ok){toast('❌ '+d.erro);return;}toast('✅ Escala salva com vigência. Cartão de ponto e calendário sincronizados.');await carregarJornadaAusencias();
+  const excecoes=[...document.querySelectorAll('#ja-excecoes .ja-excecao')].map(r=>{
+    const [data,tipo,motivo,ent,sai,int]=[...r.children].map(x=>x.value);
+    return {data,tipo,motivo,horario_entrada:ent,horario_saida:sai,intervalo_min:Number(int||0)};
+  });
+  const [hh,mm]=v('limite').split(':').map(Number);
+  return {funcionario_id:Number(v('func')),dias,vigencia_inicio:v('vigencia'),domingo_ciclo:Number(v('ciclo')),domingo_base:v('dom-base'),
+    configuracao:{regime:v('regime'),meta_min:v('meta')?Math.round(Number(v('meta'))*60):null,limite_diario_min:v('limite')?hh*60+mm:null,
+      folgas_semanais:opt('folgas'),folga_variavel:opt('variavel'),descanso_min:v('descanso')?Math.round(Number(v('descanso'))*60):null,max_consecutivos:opt('seguidos'),excecoes,motivo:v('motivo').trim()}};
+}
+const fimMinRH=n=>(n<0?'−':'')+Math.floor(Math.abs(n)/60)+'h'+String(Math.abs(n)%60).padStart(2,'0');
+async function preverJornadaRH(){
+  const body=dadosJornadaRH(),assinatura=JSON.stringify(body),el=document.getElementById('ja-previa');
+  if(!body.funcionario_id){toast('Selecione um funcionário.');return;}
+  el.textContent='Gerando prévia…';
+  const d=await post('/api/ponto/escalas/previa',body);
+  if(JSON.stringify(dadosJornadaRH())!==assinatura){el.textContent='Os dados mudaram. Gere uma nova prévia.';return;}
+  if(!d.ok){el.textContent=d.erro||'Não foi possível gerar a prévia.';return;}
+  _jaPrevia={assinatura,substitui:d.substitui};
+  const data=s=>s.slice(8,10)+'/'+s.slice(5,7);
+  el.innerHTML='<p><b>Prévia para conferência</b> · diferenças de planejamento não entram como falta ou desconto.</p>'+
+    (d.substitui?'<p>Já existe uma versão para esta data. O histórico será mantido.</p>':'')+
+    (d.proximas_vigencias.length?'<p>Versões futuras existentes serão mantidas: '+[...new Set(d.proximas_vigencias)].sort().map(data).join(', ')+'</p>':'')+
+    (d.alertas||[]).map(a=>'<p style="color:#a94707">'+data(a.data)+' · '+jaAusEsc(a.texto)+'</p>').join('')+
+    d.semanas.map(s=>'<details><summary>'+data(s.inicio)+'–'+data(s.fim)+' · '+fimMinRH(s.minutos)+' · '+s.folgas+' folga(s)'+(s.feriados?' + '+s.feriados+' feriado(s)':'')+(s.diferenca===null?'':' · diferença: '+fimMinRH(s.diferenca))+'</summary>'+
+      (s.alertas.length?'<p style="color:#a94707">'+s.alertas.map(jaAusEsc).join(' ')+'</p>':'')+
+      d.dias.filter(x=>x.data>=s.inicio&&x.data<=s.fim).map(x=>'<div>'+data(x.data)+' · '+jaAusEsc(x.ausencia|| (x.tipo==='feriado'?'Feriado · '+x.motivo:x.folga?'Folga':x.horario_entrada+'–'+x.horario_saida+' · intervalo '+x.intervalo_min+' min'))+'</div>').join('')+'</details>').join('');
+  el.querySelector('details')?.setAttribute('open','');
+}
+async function salvarJornadaRH(){
+  if(_jaSalvando)return;
+  const body=dadosJornadaRH();
+  if(!body.funcionario_id){toast('Selecione um funcionário');return;}
+  if(_jaPrevia?.assinatura!==JSON.stringify(body)){await preverJornadaRH();toast('Confira a prévia e clique novamente em Salvar jornada.');return;}
+  if(!confirm((_jaPrevia.substitui?'Criar nova versão para esta mesma vigência?':'Ativar a jornada a partir de '+body.vigencia_inicio+'?')+' As batidas anteriores serão preservadas.'))return;
+  _jaSalvando=true;
+  try{
+    const d=await put('/api/ponto/jornada-dia/'+body.funcionario_id,body);
+    if(!d.ok){toast('❌ '+d.erro);return;}toast('✅ Escala salva com vigência. Cartão de ponto e calendário sincronizados.');await carregarJornadaAusencias();
+  }finally{_jaSalvando=false;}
 }
 const _jaAusencias=new Map();let _jaAusEdit=null,_jaAusBusy=false,_jaAusFuncionario='';
 const jaAusEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2916,7 +3069,7 @@ async function exportarPonto(){
       const jornadaHoras=(folga||ausencia)?0:Number(jornadaDia?.jornada_horas??func.jornada_horas??8);
       const previstoMin=Math.round(jornadaHoras*60);
       const ausLabel=ausencia?({ferias:'Férias',afastamento:'Afastamento',atestado:'Atestado',licenca:'Licença',outro:'Ausência'}[ausencia.tipo]||'Ausência'):null;
-      let trabalhadoMin=0,extraMin=0,descontoMin=0,ocorrencia=ausLabel||(folga?'Folga':'Normal');
+      let trabalhadoMin=0,extraMin=0,descontoMin=0,ocorrencia=ausLabel||(jornadaDia?.tipo==='feriado'?'Feriado':folga?'Folga':'Normal');
 
       if(ausencia&&!registro){
         ocorrencia=ausLabel;
@@ -2948,8 +3101,8 @@ async function exportarPonto(){
       totalApurado+=apuradoMin;
       totalExtra+=extraMin;
       totalDesconto+=descontoMin;
-      if(folga&&!registro)continue;
-      const jornadaTexto=folga?'Folga':`${(jornadaDia?.horario_entrada||func.horario_entrada||'08:00').slice(0,5)}–${(jornadaDia?.horario_saida||func.horario_saida||'18:00').slice(0,5)}`;
+      if(folga&&!registro&&jornadaDia?.tipo!=='feriado')continue;
+      const jornadaTexto=jornadaDia?.tipo==='feriado'?'Feriado':folga?'Folga':`${(jornadaDia?.horario_entrada||func.horario_entrada||'08:00').slice(0,5)}–${(jornadaDia?.horario_saida||func.horario_saida||'18:00').slice(0,5)}`;
       linhas.push(`<tr><td>${String(dia).padStart(2,'0')}/${String(mes).padStart(2,'0')}</td><td>${diasSemana[semana]}</td><td>${jornadaTexto}</td><td>${hora(registro?.entrada)}</td><td>${hora(registro?.saida_intervalo)}</td><td>${hora(registro?.retorno_intervalo)}</td><td>${hora(registro?.saida)}</td><td>${minutos(apuradoMin)}${trabalhadoMin!==apuradoMin?'<br><small>Batidas: '+minutos(trabalhadoMin)+'</small>':''}</td><td class="positivo">${extraMin?minutos(extraMin):'—'}</td><td class="negativo">${descontoMin?minutos(descontoMin):'—'}</td><td>${esc(registro?.justificativa||ocorrencia)}</td></tr>`);
     }
     const saldo=totalExtra-totalDesconto;
