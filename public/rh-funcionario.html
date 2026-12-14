@@ -112,7 +112,39 @@ header{background:var(--red);color:#fff;padding:14px 16px 12px;display:flex;alig
 .opc-toggle{background:none;border:none;color:#8B0000;font-size:13px;font-weight:600;
   cursor:pointer;padding:10px 0;font-family:inherit;}
 </style>
-<style>#rh-meu-ponto[hidden]{display:none!important}@media(max-width:700px){.tabs .tab{min-height:44px}}</style></head>
+<style>#rh-meu-ponto[hidden]{display:none!important}@media(max-width:700px){.tabs .tab{min-height:44px}}</style><style>
+.me-escala{max-width:1120px;margin:auto;padding:clamp(10px,2vw,22px)}
+.me-escala h2{margin:0 0 4px}.me-sub,.me-status{color:var(--muted,#665b52);font-size:13px}
+.me-escala button{cursor:pointer;font:inherit;font-size:13px;font-weight:700;min-height:42px;border:1px solid #d9cec4;border-radius:8px;padding:6px 11px;background:white;color:#332920}
+.me-escala button[aria-pressed=true]{background:#8b0000;color:#fff;border-color:#8b0000}
+.me-escala button:focus-visible{outline:2px solid #8b0000;outline-offset:2px}
+.me-controles,.me-modo,.me-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.me-controles{margin:14px 0 9px;justify-content:space-between}
+.me-periodo{font-size:15px;margin:10px 0 5px}
+.me-hoje{padding:10px 12px;border-radius:9px;background:#f8f2ec;border:1px solid #e2d7cd;margin:12px 0}
+.me-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.me-dia,.me-legenda span{border-radius:8px;padding:8px;border:1px solid #e2d9d1;background:#fff}
+.me-dia{min-width:0;min-height:100px;display:grid;align-content:start;gap:4px}
+.me-dia[aria-current=date]{outline:2px solid #8b0000;outline-offset:-2px}
+.me-dia[data-tipo=trabalho],.me-legenda [data-tipo=trabalho]{background:#eff8ef;border-color:#b9d5bc;color:#204c2d}
+.me-dia[data-tipo=folga],.me-legenda [data-tipo=folga]{background:#fff5dc;border-color:#e3cd91;color:#694805}
+.me-dia[data-tipo=feriado],.me-legenda [data-tipo=feriado]{background:#fcece9;border-color:#e3b6ae;color:#7e3529}
+.me-dia[data-tipo=ausencia],.me-legenda [data-tipo=ausencia]{background:#f1eef9;border-color:#d1c5e7;color:#51406f}
+.me-dia[data-tipo=indefinido]{background:#f6f4f1;color:#625a53}
+.me-dia small,.me-dia-tipo{font-size:11px}.me-dia-hora{font-size:15px;font-weight:700;white-space:nowrap}
+.me-dia-titulo{font-size:12px}.me-cab-dia{text-align:center;font-size:11px;font-weight:700;color:#665b52}
+.me-legenda{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;font-size:11px}
+.me-legenda span{padding:3px 7px}.me-mensal .me-dia{min-height:84px}
+.me-hoje:empty,.me-status:empty{display:none}
+@media(max-width:700px){
+  .me-semanal.me-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .me-mensal.me-grid{gap:3px}.me-mensal .me-dia{padding:4px;min-height:67px;gap:3px}
+  .me-mensal .me-dia-hora,.me-mensal .me-dia-tipo{font-size:10px;white-space:normal;overflow-wrap:anywhere}
+  .me-mensal .me-dia-hora span{display:block}
+  .me-mensal .me-dia-hora i,.me-mensal small{display:none}
+}
+@media(max-width:380px){.me-semanal.me-grid{grid-template-columns:1fr}}
+</style></head>
 <body>
 <header>
   <div class="h-icon">🧑‍💼</div>
@@ -121,24 +153,34 @@ header{background:var(--red);color:#fff;padding:14px 16px 12px;display:flex;alig
 </header>
 
 <div class="tabs">
-  <button class="tab active" onclick="showTab('lanc')">📝 Meus Lançamentos</button>
-  <button class="tab" onclick="showTab('escala')">📅 Escala de Domingos</button>
   <button class="tab" onclick="showTab('minha-escala')">Minha escala</button>
+  <button class="tab active" onclick="showTab('lanc')">📝 Meus Lançamentos</button>
+  <button class="tab" onclick="showTab('escala')">📅 Rodízio de domingos</button>
   <button class="tab" onclick="showTab('documentos')">📁 Meus documentos</button>
   <button class="tab" id="rh-meu-ponto" onclick="abrirMeuPonto()" hidden>⏱️ Meu ponto</button>
 </div>
 <div id="tab-documentos" class="tab-content"><div id="meus-documentos" style="padding:16px;max-width:1000px;margin:auto"></div></div>
 
 <section id="tab-minha-escala" class="tab-content">
-  <div style="padding:16px;max-width:900px;margin:auto">
+  <div class="me-escala">
     <h2>Minha escala</h2>
-    <div style="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0">
-      <label>Mês <input id="me-escala-mes" type="month" onchange="carregarMinhaEscala()"></label>
-      <label>Exibir <select id="me-escala-periodo" onchange="carregarMinhaEscala()"><option value="mes">Mês inteiro</option><option value="semana">Semana</option></select></label>
-      <label id="me-escala-semana-wrap" hidden>Semana de referência <input id="me-escala-semana" type="date" onchange="carregarMinhaEscala()"></label>
+    <p class="me-sub">Consulte os dias de trabalho, os horários e as folgas da sua escala publicada.</p>
+    <div class="me-controles">
+      <div class="me-modo" role="group" aria-label="Visualização da escala">
+        <button id="me-escala-semanal" type="button" aria-pressed="true" onclick="mudarVisaoEscala('semana')">Semana</button>
+        <button id="me-escala-mensal" type="button" aria-pressed="false" onclick="mudarVisaoEscala('mes')">Mês</button>
+      </div>
+      <div class="me-nav" role="group" aria-label="Navegar no calendário">
+        <button type="button" onclick="navegarMinhaEscala(-1)" aria-label="Período anterior">‹</button>
+        <button type="button" onclick="navegarMinhaEscala(0)">Hoje</button>
+        <button type="button" onclick="navegarMinhaEscala(1)" aria-label="Próximo período">›</button>
+      </div>
     </div>
-    <p id="me-escala-proxima" aria-live="polite"></p>
-    <div id="me-escala-dias" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px"></div>
+    <h3 id="me-escala-periodo" class="me-periodo" aria-live="polite"></h3>
+    <div id="me-escala-hoje" class="me-hoje" aria-live="polite"></div>
+    <p id="me-escala-status" class="me-status" role="status"></p>
+    <div id="me-escala-dias" class="me-grid" aria-label="Dias do período"></div>
+    <div class="me-legenda" aria-label="Legenda"><span data-tipo="trabalho">Trabalho</span><span data-tipo="folga">Folga</span><span data-tipo="feriado">Feriado</span><span data-tipo="ausencia">Ausência</span><span>Sem escala</span></div>
   </div>
 </section>
 
@@ -336,34 +378,89 @@ function showTab(t){
   if(t==='documentos')RHDocumentosFuncionario.carregar(document.getElementById('meus-documentos'));
 }
 
-let carregamentoEscala=0;
+let carregamentoEscala=0, visaoMinhaEscala='semana', referenciaMinhaEscala='';
+const hojeMinhaEscala=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+const dataEscalaUTC=d=>new Date(d+'T12:00:00Z');
+const isoEscala=d=>d.toISOString().slice(0,10);
+const somarDiasEscala=(d,n)=>new Date(+d+n*86400000);
+const semanaEscala=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+function mudarVisaoEscala(visao){
+  visaoMinhaEscala=visao;
+  document.getElementById('me-escala-semanal').setAttribute('aria-pressed',String(visao==='semana'));
+  document.getElementById('me-escala-mensal').setAttribute('aria-pressed',String(visao==='mes'));
+  carregarMinhaEscala();
+}
+function navegarMinhaEscala(sentido){
+  const hoje=hojeMinhaEscala(),d=dataEscalaUTC(referenciaMinhaEscala||hoje);
+  if(!sentido)referenciaMinhaEscala=hoje;
+  else if(visaoMinhaEscala==='semana')referenciaMinhaEscala=isoEscala(somarDiasEscala(d,7*sentido));
+  else {
+    const alvo=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+sentido,1,12));
+    const ultimo=new Date(Date.UTC(alvo.getUTCFullYear(),alvo.getUTCMonth()+1,0)).getUTCDate();
+    alvo.setUTCDate(Math.min(d.getUTCDate(),ultimo));
+    referenciaMinhaEscala=isoEscala(alvo);
+  }
+  carregarMinhaEscala();
+}
+function situacaoMinhaEscala(d){
+  const ausencias={ferias:'Férias',afastamento:'Afastamento',atestado:'Atestado',licenca:'Licença',outro:'Ausência'};
+  if(d?.ausencia)return ['ausencia',ausencias[d.ausencia]||'Ausência'];
+  if(d?.tipo==='feriado')return ['feriado','Feriado'];
+  if(d?.folga===true)return ['folga','Folga'];
+  if(d?.horario_entrada&&d?.horario_saida)return ['trabalho','Trabalho'];
+  return ['indefinido','Sem escala'];
+}
 async function carregarMinhaEscala(){
-  const seq=++carregamentoEscala;
-  const hoje=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}),mes=document.getElementById('me-escala-mes');
-  if(!mes.value)mes.value=hoje.slice(0,7);
-  const dia=document.getElementById('me-escala-semana'),semanal=document.getElementById('me-escala-periodo').value==='semana';
-  document.getElementById('me-escala-semana-wrap').hidden=!semanal;
-  if(!dia.value)dia.value=hoje;
-  const centro=new Date(dia.value+'T12:00:00Z'),seg=new Date(+centro-((centro.getUTCDay()+6)%7)*86400000);
-  const ini=seg.toISOString().slice(0,10),fim=new Date(+seg+6*86400000).toISOString().slice(0,10);
-  const meses=semanal?[...new Set([ini.slice(0,7),fim.slice(0,7)])]:[mes.value];
-  const el=document.getElementById('me-escala-dias'),prox=document.getElementById('me-escala-proxima');
-  el.textContent='Carregando…';prox.textContent='';
+  const seq=++carregamentoEscala,hoje=hojeMinhaEscala(),semanal=visaoMinhaEscala==='semana';
+  if(!referenciaMinhaEscala)referenciaMinhaEscala=hoje;
+  const ref=dataEscalaUTC(referenciaMinhaEscala);
+  const ini=semanal?somarDiasEscala(ref,-((ref.getUTCDay()+6)%7)):dataEscalaUTC(referenciaMinhaEscala.slice(0,7)+'-01');
+  const diasPeriodo=semanal?7:new Date(Date.UTC(ref.getUTCFullYear(),ref.getUTCMonth()+1,0)).getUTCDate();
+  const fim=somarDiasEscala(ini,diasPeriodo-1);
+  const meses=[...new Set([isoEscala(ini).slice(0,7),isoEscala(fim).slice(0,7)])];
+  const el=document.getElementById('me-escala-dias'),status=document.getElementById('me-escala-status');
+  const boxHoje=document.getElementById('me-escala-hoje');
+  document.getElementById('me-escala-periodo').textContent=semanal
+    ? fmtData(isoEscala(ini))+' a '+fmtData(isoEscala(fim))
+    : new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(ref);
+  el.classList.toggle('me-semanal',semanal);el.classList.toggle('me-mensal',!semanal);
+  el.replaceChildren();boxHoje.textContent='';status.textContent='Carregando escala…';
   const res=await Promise.all(meses.map(m=>get('/api/ponto/minha-escala?mes='+encodeURIComponent(m))));
   if(seq!==carregamentoEscala)return;
-  if(res.some(r=>!r.ok)){el.textContent='Não foi possível carregar a escala.';return;}
-  const dias=res.flatMap(r=>r.dias||[]).filter(d=>(!semanal||d.data>=ini&&d.data<=fim)&&typeof d.folga==='boolean');
-  el.replaceChildren();
-  if(!dias.length){el.textContent='Nenhuma escala com vigência publicada para este período.';return;}
-  const folga=dias.find(d=>d.data>=hoje&&d.folga&&d.tipo!=='feriado'&&!d.ausencia);
-  if(folga)prox.textContent='Próxima folga neste período: '+fmtData(folga.data);
-  for(const d of dias){
-    const card=document.createElement('div'),titulo=document.createElement('strong'),detalhe=document.createElement('div');
-    card.style.cssText='padding:9px;border:1px solid #ddd;border-radius:8px;background:'+(d.tipo==='feriado'?'#fee2e2':d.folga?'#fef3c7':'#fff');
-    titulo.textContent=new Date(d.data+'T12:00:00Z').toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',timeZone:'UTC'});
-    detalhe.textContent=({ferias:'Férias',afastamento:'Afastamento',atestado:'Atestado',licenca:'Licença',outro:'Ausência justificada'}[d.ausencia])||
-      (d.tipo==='feriado'?'Feriado':d.folga?'Folga':d.horario_entrada?.slice(0,5)+'–'+d.horario_saida?.slice(0,5)+' · intervalo '+d.intervalo_min+' min');
-    card.append(titulo,detalhe);el.append(card);
+  if(res.some(r=>!r.ok)){status.textContent='Não foi possível carregar a escala. Tente novamente.';return;}
+  const porDia=new Map(res.flatMap(r=>r.dias||[]).map(d=>[d.data,d]));
+  const datas=Array.from({length:diasPeriodo},(_,i)=>isoEscala(somarDiasEscala(ini,i)));
+  status.textContent=datas.some(d=>situacaoMinhaEscala(porDia.get(d))[0]!=='indefinido')?'':'Nenhuma escala publicada para este período.';
+  if(datas.includes(hoje)){
+    const d=porDia.get(hoje),[tipo,label]=situacaoMinhaEscala(d);
+    boxHoje.textContent='Hoje, '+fmtData(hoje)+' · '+(tipo==='trabalho'?d.horario_entrada.slice(0,5)+' às '+d.horario_saida.slice(0,5):label);
+  }
+  if(!semanal){
+    for(const nome of semanaEscala){
+      const cab=document.createElement('span');cab.className='me-cab-dia';cab.textContent=nome;el.append(cab);
+    }
+    for(let i=0;i<(ini.getUTCDay()+6)%7;i++){
+      const espaco=document.createElement('span');espaco.setAttribute('aria-hidden','true');el.append(espaco);
+    }
+  }
+  for(const data of datas){
+    const d=porDia.get(data),[tipo,label]=situacaoMinhaEscala(d);
+    const card=document.createElement('article'),titulo=document.createElement('strong'),detalhe=document.createElement('span');
+    card.className='me-dia';card.dataset.tipo=tipo;
+    if(data===hoje)card.setAttribute('aria-current','date');
+    titulo.className='me-dia-titulo';
+    const dt=dataEscalaUTC(data);
+    titulo.textContent=(semanal?semanaEscala[(dt.getUTCDay()+6)%7]+' · '+data.slice(8)+'/'+data.slice(5,7):data.slice(8))+(data===hoje?' · Hoje':'');
+    detalhe.className='me-dia-tipo';detalhe.textContent=label;
+    card.append(titulo,detalhe);
+    if(tipo==='trabalho'){
+      const hora=document.createElement('span'),ent=document.createElement('span'),sep=document.createElement('i'),sai=document.createElement('span');
+      hora.className='me-dia-hora';ent.textContent=d.horario_entrada.slice(0,5);sep.textContent='–';sai.textContent=d.horario_saida.slice(0,5);hora.append(ent,sep,sai);
+      const intervalo=document.createElement('small');
+      intervalo.textContent=d.intervalo_min>0?'Intervalo: '+d.intervalo_min+' min':'Sem intervalo previsto';
+      card.append(hora,intervalo);
+    }
+    el.append(card);
   }
 }
 function _navMes(selId,delta){ const sel=document.getElementById(selId); const[y,m]=sel.value.split('-').map(Number); const d=new Date(y,m-1+delta,1); sel.value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; }
