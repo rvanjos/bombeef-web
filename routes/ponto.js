@@ -4,6 +4,7 @@
  */
 const express = require('express');
 const autenticar = require('../middleware/auth');
+const {funcionarioDoPonto}=require('../lib/ponto-identidade');
 const {validarEscala,resolverEscala,initEscalas,carregarEscalas,salvarEscala,iso,calendarioEscala,resumirSemana,alertasEntreDias}=require('../lib/ponto-escala');
 const {validarPeriodo,editarAusencia}=require('../lib/ponto-ausencia');
 
@@ -176,8 +177,11 @@ module.exports = function(pool) {
   // Usa tabela funcionarios (unificada)
   r.get('/funcionarios', async (req, res) => {
     try {
-      const filtroUsuario = req.user?.perfil === 'admin' ? '' : 'AND usuario_id=$1';
-      const paramsUsuario = req.user?.perfil === 'admin' ? [] : [req.user?.id];
+      const admin=req.user?.perfil==='admin';
+      const vinculo=admin?null:await funcionarioDoPonto(pool,req.user);
+      if(vinculo?.erro)return res.json({ok:true,data:[],aviso:vinculo.erro});
+      const filtroUsuario = admin ? '' : 'AND id=$2';
+      const paramsUsuario = admin ? [req.user.lojaId] : [req.user.lojaId,vinculo.funcionario.id];
       let rows;
       try {
         const r = await pool.query(`
@@ -189,7 +193,7 @@ module.exports = function(pool) {
                  COALESCE(tolerancia_min,10)             AS tolerancia_min,
                  COALESCE(dias_folga,ARRAY[]::TEXT[])    AS dias_folga,
                  COALESCE(usa_ponto,true)                AS usa_ponto
-          FROM funcionarios WHERE ativo=true AND COALESCE(usa_ponto,true)=true AND COALESCE(freelancer,false)=false ${filtroUsuario} ORDER BY nome
+          FROM funcionarios WHERE loja_id=$1 AND ativo=true AND COALESCE(usa_ponto,true)=true AND COALESCE(freelancer,false)=false ${filtroUsuario} ORDER BY nome
         `, paramsUsuario);
         rows = r.rows;
       } catch(_) {
@@ -201,7 +205,7 @@ module.exports = function(pool) {
                  COALESCE(jornada_horas,8)               AS jornada_horas,
                  COALESCE(intervalo_min,60)              AS intervalo_min,
                  COALESCE(tolerancia_min,10)             AS tolerancia_min
-          FROM funcionarios WHERE ativo=true AND COALESCE(usa_ponto,true)=true AND COALESCE(freelancer,false)=false ${filtroUsuario} ORDER BY nome
+          FROM funcionarios WHERE loja_id=$1 AND ativo=true AND COALESCE(usa_ponto,true)=true AND COALESCE(freelancer,false)=false ${filtroUsuario} ORDER BY nome
         `, paramsUsuario);
         rows = r2.rows.map(r => ({ ...r, dias_folga:[] }));
       }
@@ -370,12 +374,14 @@ module.exports = function(pool) {
   }
 
   async function podeRegistrarPara(req, funcionarioId) {
-    if (req.user?.perfil === 'admin') return true;
-    const { rows } = await pool.query(
-      `SELECT id FROM funcionarios WHERE id=$1 AND usuario_id=$2 AND ativo=true AND COALESCE(freelancer,false)=false LIMIT 1`,
-      [parseInt(funcionarioId), req.user?.id]
-    );
-    return rows.length > 0;
+    const id=Number(funcionarioId);
+    if(!Number.isSafeInteger(id)||id<=0||!req.user?.lojaId)return false;
+    if(req.user.perfil==='admin'){
+      const {rows}=await pool.query(`SELECT id FROM funcionarios WHERE id=$1 AND loja_id=$2 AND ativo=true AND COALESCE(usa_ponto,true)=true AND COALESCE(freelancer,false)=false`,[id,req.user.lojaId]);
+      return rows.length===1;
+    }
+    const {funcionario}=await funcionarioDoPonto(pool,req.user);
+    return !!funcionario && funcionario.usa_ponto!==false && Number(funcionario.id)===id;
   }
 
   // ── Bater ponto (funcionário) ──────────────────────────────────────────────
@@ -1124,8 +1130,7 @@ module.exports = function(pool) {
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes))return res.status(400).json({ok:false,erro:'Mês inválido'});
     try{
       const loja=req.user.lojaId;
-      const {rows:[f]}=await pool.query(`SELECT id FROM funcionarios WHERE usuario_id=$1 AND loja_id=$2
-        AND ativo=true AND COALESCE(freelancer,false)=false ORDER BY id LIMIT 1`,[req.user.id,loja]);
+      const {funcionario:f}=await funcionarioDoPonto(pool,req.user);
       if(!f)return res.json({ok:true,dias:[]});
       const quantidade=new Date(Date.UTC(Number(mes.slice(0,4)),Number(mes.slice(5)),0)).getUTCDate();
       const dias=await calendarioComAusencias(f.id,loja,calendarioEscala(await carregarEscalas(pool,loja),f.id,loja,mes+'-01',quantidade));
