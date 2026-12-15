@@ -92,9 +92,14 @@ function css(){
   body.dre-clean:not(.dre-tools-open) .banner.show{display:none!important}
   body.dre-clean .ctrl{display:none!important}
   body.dre-view-demonstrativo .main{display:none!important}
-  body.dre-view-demonstrativo .dre-p{display:block!important;width:100%!important;min-width:0!important;flex:1;overflow:auto;border:0}
+  body.dre-view-demonstrativo .dre-p{display:block!important;width:100%!important;min-width:0!important;min-height:0;flex:1;overflow-x:hidden;overflow-y:auto;border:0}
   body.dre-view-demonstrativo #painel-pendencias,body.dre-view-demonstrativo .prog,body.dre-view-demonstrativo #aviso-modo-dre{display:none!important}
   body.dre-view-demonstrativo .dre-hd button:last-child{display:none}
+  body.dre-view-demonstrativo .dre-hd{gap:8px;flex-wrap:wrap}
+  body.dre-view-demonstrativo .dre-hd>span{min-width:0;overflow-wrap:anywhere}
+  body.dre-view-demonstrativo #dre-body{min-width:0;max-width:100%;max-height:68vh;max-height:68dvh;overflow:auto}
+  body.dre-view-demonstrativo #dre-body>div:has(+table){position:sticky;left:0}
+  body.dre-view-demonstrativo #dre-body:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
   #painel-cartoes{display:none!important}
   #dre-periodo{padding:6px;border:1px solid var(--border);border-radius:7px;max-width:145px}
   #dre-actions{position:relative}
@@ -545,6 +550,12 @@ root.dreLancExcluir=id=>{
 
 function init(){
   css();nav();area();wrapRender();
+  const grade=document.getElementById('dre-body');
+  if(grade){
+    grade.tabIndex=0;
+    grade.setAttribute('role','region');
+    grade.setAttribute('aria-label','Tabela do demonstrativo por mês');
+  }
   document.body.classList.add('dre-clean');
   document.body.classList.toggle('dre-tools-open',st.ferramentas);
   setView(['lancamentos','conciliacao','planejamento'].includes(st.view)?st.view:'demonstrativo');
