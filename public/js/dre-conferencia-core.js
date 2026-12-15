@@ -378,26 +378,26 @@ if (typeof window !== 'undefined') {
       try { return !!window.DREConfV2Decisao?.(g && g.chave); } catch (_) { return false; }
     }
 
-    window.confValidarDuplicidade = async function (chave, tipo, mes, ids) {
-      if (!chave) return;
+    window.confValidarDuplicidade = async function (chave, tipo, mes, ids, botao) {
+      if (!chave || botao?.disabled) return;
       if (!confirm(tipo === 'PAGAMENTO_PARECIDO'
         ? 'Confirmar que estes pagamentos são legítimos e não representam duplicidade?'
         : 'Confirmar que estes lançamentos estão corretos e não devem ser tratados como duplicidade?')) return;
-      const justificativa = prompt('Justificativa (opcional):','') || '';
+      const justificativa = prompt('Justificativa (opcional):','');
+      if (justificativa === null) return;
+      if (botao) botao.disabled=true;
       try {
         const r = await api.post('/api/dre/conferencia-v2/decisoes', {
           chave, tipo:'DUPLICIDADE', status:'VALIDADO', decisao:'NAO_DUPLICADO',
           escopo:'MES', mes_ref:mes || null, justificativa,
           metadados:{ subtipo:tipo, ids:Array.isArray(ids)?ids:[] }
         });
-        if (!r?.ok) { alert(r?.erro || 'Não foi possível registrar a decisão'); return; }
-        if (window.DREConfV2Recarregar) await window.DREConfV2Recarregar();
+        if (!r?.ok || r.data?.chave !== chave) { alert(r?.erro || 'Não foi possível registrar a decisão'); return; }
+        window.DREConfV2RegistrarDuplicidade?.(r.data);
         if (typeof window.dreFechAtualizar === 'function') window.dreFechAtualizar();
-        if (typeof window.abrirConferenciaDRE === 'function') {
-          window.abrirConferenciaDRE();
-          setTimeout(() => { try { window.confRenderConteudo?.(); } catch (_) {} }, 80);
-        }
+        if (typeof toast === 'function') toast('✅ Conferência salva. Os lançamentos foram mantidos.');
       } catch (e) { alert('Não foi possível registrar a decisão: ' + e.message); }
+      finally { if (botao) botao.disabled=false; }
     };
 
     function instalarRender() {
@@ -429,7 +429,7 @@ if (typeof window !== 'undefined') {
               return `<div class="confx-grupo" style="border-left:4px solid #dc2626">
                 <div class="confx-head"><div><div class="confx-title">Possível reimportação ${i + 1}</div><div class="confx-motivo">${escHtml(g.motivo)} · impacto potencial ${brl(g.impactoPotencial)}</div></div><span class="confx-badge">Confiança ${escHtml(g.confianca)}</span></div>
                 <div class="confx-list">${g.transacoes.map((t, idx) => cardTx(t, idx === 0 ? 'Registro A' : `Registro ${String.fromCharCode(65 + idx)}`)).join('')}</div>
-                <div class="confx-actions"><button class="confx-ok" onclick='confValidarDuplicidade(${JSON.stringify(g.chave)}, "REIMPORTACAO", ${JSON.stringify(mes)}, ${JSON.stringify(ids)})'>✓ Está correto / não é duplicidade</button></div>
+                <div class="confx-actions"><button class="confx-ok" onclick='confValidarDuplicidade(${JSON.stringify(g.chave)}, "REIMPORTACAO", ${JSON.stringify(mes)}, ${JSON.stringify(ids)}, this)'>✓ Está correto / não é duplicidade</button></div>
               </div>`;
             }).join('');
           return;
@@ -448,7 +448,7 @@ if (typeof window !== 'undefined') {
               return `<div class="confx-grupo" style="border-left:4px solid #d97706">
                 <div class="confx-head"><div><div class="confx-title">Pagamentos parecidos ${i + 1}</div><div class="confx-motivo">${escHtml(g.motivo)}</div></div><span class="confx-badge">Revisão manual</span></div>
                 <div class="confx-list">${g.transacoes.map((t, idx) => cardTx(t, idx === 0 ? 'Pagamento A' : 'Pagamento B')).join('')}</div>
-                <div class="confx-actions"><button class="confx-ok" onclick='confValidarDuplicidade(${JSON.stringify(g.chave)}, "PAGAMENTO_PARECIDO", ${JSON.stringify(mes)}, ${JSON.stringify(ids)})'>✓ Está correto</button></div>
+                <div class="confx-actions"><button class="confx-ok" onclick='confValidarDuplicidade(${JSON.stringify(g.chave)}, "PAGAMENTO_PARECIDO", ${JSON.stringify(mes)}, ${JSON.stringify(ids)}, this)'>✓ Está correto</button></div>
               </div>`;
             }).join('');
           return;

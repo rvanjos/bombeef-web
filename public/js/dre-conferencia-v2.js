@@ -1,6 +1,7 @@
 (function(root){
 'use strict';
 
+let revisaoDecisoes=0;
 const state={decisoes:[],carregado:false,mostrar:'pendentes',grupos:new Map(),renderBase:null,abrirBase:null,analisarBase:null};
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toUpperCase();
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -26,10 +27,11 @@ function mesAtual(){
 }
 async function carregar(force){
   if(state.carregado&&!force) return;
+  const revisao=++revisaoDecisoes;
   try{
     const q=mesAtual()?`?mes_ref=${encodeURIComponent(mesAtual())}`:'';
     const r=await api.get('/api/dre/conferencia-v2/decisoes'+q);
-    if(r?.ok){state.decisoes=Array.isArray(r.data)?r.data:[];state.carregado=true;}
+    if(r?.ok&&revisao===revisaoDecisoes){state.decisoes=Array.isArray(r.data)?r.data:[];state.carregado=true;}
   }catch(e){console.warn('[DRE Conferência v2] decisões indisponíveis:',e.message);}
 }
 function aplicarDecisoes(a){
@@ -38,6 +40,10 @@ function aplicarDecisoes(a){
     const d=decisaoExata(g);
     return Object.assign({},g,{_confV2Chave:chaveMes(g),_confV2Fornecedor:chaveFornecedor(g),_confV2Decisao:d,_confV2Status:d?.status||'PENDENTE'});
   });
+  const pendente=g=>!decisaoDuplicidade(g.chave);
+  a.reimportacoes=(a.reimportacoes||[]).filter(pendente);
+  a.pagamentosParecidos=(a.pagamentosParecidos||[]).filter(pendente);
+  a.impactoPotencial=a.reimportacoes.reduce((total,g)=>total+g.impactoPotencial,0);
   a._categoriasTodas=todas;
   a.categoriasInconsistentes=todas.filter(g=>!g._confV2Decisao);
   a.totalAlertas=(a.reimportacoes?.length||0)+(a.pagamentosParecidos?.length||0)+(a.mesesInvalidos?.length||0)+a.categoriasInconsistentes.length;
@@ -101,12 +107,12 @@ async function salvar(chave,escopo,status='VALIDADO',decisao){
   await carregar(true);
   if(typeof _confDreAnalise!=='undefined') _confDreAnalise=root.DREConferencia.analisar(TXS);
   if(document.getElementById('conf-kpi-categorias')) document.getElementById('conf-kpi-categorias').textContent=_confDreAnalise.categoriasInconsistentes.length;
-  if(typeof atualizarBadgeConferenciaDRE==='function') atualizarBadgeConferenciaDRE();
+  if(typeof atualizarBadgeConferencia==='function') atualizarBadgeConferencia();
   renderCategorias();
 }
 function instalar(){
   instalarAnalise();
-  carregar(true).then(()=>{if(typeof atualizarBadgeConferenciaDRE==='function') atualizarBadgeConferenciaDRE();});
+  carregar(true).then(()=>{if(typeof atualizarBadgeConferencia==='function') atualizarBadgeConferencia();});
   if(typeof root.confRenderConteudo==='function'&&!state.renderBase){
     state.renderBase=root.confRenderConteudo;
     root.confRenderConteudo=function(){if(typeof _confDreAba!=='undefined'&&_confDreAba==='categorias') return renderCategorias();return state.renderBase.apply(this,arguments);};
@@ -116,7 +122,17 @@ function instalar(){
     root.abrirConferenciaDRE=async function(){await carregar(true);return state.abrirBase.apply(this,arguments);};
   }
 }
-root.DREConfV2Decisao=function(chave){return state.decisoes.find(d=>d.chave===String(chave||'')&&['VALIDADO','CORRIGIDO'].includes(String(d.status||'').toUpperCase()))||null;};
+function decisaoDuplicidade(chave){
+  return state.decisoes.find(d=>d.chave===String(chave||'')&&d.tipo==='DUPLICIDADE'&&d.status==='VALIDADO'&&d.decisao==='NAO_DUPLICADO')||null;
+}
+root.DREConfV2Decisao=decisaoDuplicidade;
+root.DREConfV2RegistrarDuplicidade=function(decisao){
+  if(!decisao?.chave)return;
+  ++revisaoDecisoes;
+  state.decisoes=[decisao,...state.decisoes.filter(d=>d.chave!==decisao.chave)];
+  if(document.getElementById('m-conferencia-dre')?.classList.contains('open'))state.abrirBase?.();
+  if(typeof atualizarBadgeConferencia==='function')atualizarBadgeConferencia();
+};
 root.DREConfV2Recarregar=async function(){await carregar(true);return state.decisoes;};
 root.confV2Mostrar=function(m){state.mostrar=m;renderCategorias();};
 root.confV2Salvar=(chave,escopo)=>salvar(chave,escopo,'VALIDADO');

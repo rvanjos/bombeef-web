@@ -63,7 +63,7 @@ r.get('/decisoes', async (req,res) => {
     const mes = texto(req.query.mes_ref,7);
     const params = [lojaId];
     let where = 'loja_id=$1';
-    if(mes){ params.push(mes); where += ` AND (mes_ref=$${params.length} OR escopo='FORNECEDOR')`; }
+    if(mes){ params.push(mes); where += ` AND (mes_ref=$${params.length} OR escopo='FORNECEDOR' OR tipo='DUPLICIDADE')`; }
     const { rows } = await pool.query(`
       SELECT id,chave,tipo,status,decisao,escopo,mes_ref,fornecedor_norm,categorias_json,
              justificativa,metadados,usuario_id,usuario_nome,criado_em,atualizado_em
