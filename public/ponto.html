@@ -184,7 +184,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 
   <!-- Seletor de funcionário -->
   <div class="func-select" id="func-select">
-    <h3>Registrar ponto</h3><p style="color:var(--muted);margin-bottom:8px">Selecione seu nome para continuar.</p>
+    <h3>Registrar ponto</h3><p style="color:var(--muted);margin-bottom:8px"><span id="func-instrucao" role="status">Identificando seu acesso…</span></p>
     <div class="func-grid" id="func-grid"></div>
   </div>
 
@@ -196,7 +196,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
       <div class="func-sub" id="func-cargo-show"></div>
       <div class="func-jor" id="func-jor-show"></div>
     </div>
-    <button class="btn-trocar" onclick="trocar()">Trocar</button>
+    <button class="btn-trocar" id="btn-trocar-func" hidden onclick="trocar()">Trocar</button>
   </div>
 
   <!-- Status do dia -->
@@ -422,46 +422,40 @@ setInterval(tick, 500); tick();
 .rel-stat-k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
 </style>
 <script>
+let versaoSessaoPonto=0;
 window.onBBReady = async () => {
-  // Identifica usuário logado
+  const versao=++versaoSessaoPonto;
+  _user=null; _funcs=[]; _logs=[]; trocar(); renderGrid();
+  const instrucao=document.getElementById('func-instrucao');
+  instrucao.textContent='Identificando seu acesso…';
+  document.getElementById('btn-trocar-func').hidden=true;
+  for(const id of ['btn-relatorio','btn-aprov-ponto'])document.getElementById(id).style.display='none';
   try {
-    const me = await api.get('/auth/me');
-    if (me.ok) {
-      _user = me.data;
-      document.getElementById('ph-nome').textContent   = me.data.nome;
-      document.getElementById('ph-perfil').textContent = me.data.email || me.data.perfil;
-      // Mostra botão de relatório para admin/gestor
-      if (['admin','gestor'].includes(me.data.perfil)) {
-        const btnRel = document.getElementById('btn-relatorio');
-        if (btnRel) btnRel.style.display = '';
-      }
-      if (me.data.perfil === 'admin') {
-        const btnAprov = document.getElementById('btn-aprov-ponto');
-        if (btnAprov) btnAprov.style.display = '';
-        atualizarBadgeAprovacoesPonto();
-        const btnRel = document.getElementById('btn-relatorio');
-        if (btnRel) btnRel.style.display = '';
-      }
+    const me=await api.get('/auth/me');
+    if(versao!==versaoSessaoPonto)return;
+    if(!me.ok)throw new Error();
+    _user=me.data;
+    const admin=_user.perfil==='admin';
+    document.getElementById('ph-nome').textContent=_user.nome;
+    document.getElementById('ph-perfil').textContent=_user.email||_user.perfil;
+    if (['admin','gestor'].includes(me.data.perfil))document.getElementById('btn-relatorio').style.display='';
+    if (me.data.perfil === 'admin'){
+      document.getElementById('btn-aprov-ponto').style.display='';
+      atualizarBadgeAprovacoesPonto();
     }
-  } catch(_) {}
-
-  const d = await api.get('/api/ponto/funcionarios');
-  if (!d.ok) {
-    // Token pode ter expirado — pede renovação e tenta de novo em 2s
-    try { window.parent?.postMessage({ type:'bb_request_auth' }, '*'); } catch(_) {}
-    setTimeout(() => window.onBBReady && window.onBBReady(), 2000);
-    return;
-  }
-  _funcs = (d.data||[]).filter(f=>f.ativo);
-  renderGrid();
-
-  // Se usuário logado é um funcionário vinculado, pré-seleciona
-  if (_user) {
-    const fn = _funcs.find(f =>
-      f.nome?.toLowerCase() === _user.nome?.toLowerCase() ||
-      f.email?.toLowerCase() === _user.email?.toLowerCase()
-    );
-    if (fn) await selecionar(fn.id);
+    const d=await api.get('/api/ponto/funcionarios');
+    if(versao!==versaoSessaoPonto)return;
+    if(!d.ok)throw new Error();
+    const ativos=(d.data||[]).filter(f=>f.ativo);
+    _funcs=admin||ativos.length===1?ativos:[];
+    document.getElementById('btn-trocar-func').hidden=!admin;
+    instrucao.textContent=d.aviso||(_funcs.length?'Selecione seu nome para continuar.':'Ponto indisponível para esta conta. Procure o administrador.');
+    if(admin)renderGrid();
+    else if(_funcs.length===1)await selecionar(_funcs[0].id);
+  } catch(_) {
+    if(versao!==versaoSessaoPonto)return;
+    _funcs=[]; trocar(); renderGrid();
+    instrucao.textContent='Não foi possível consultar seu ponto. Atualize a página ou entre novamente.';
   }
 };
 
@@ -501,13 +495,13 @@ function trocar() {
 // ── Carregar ponto do dia ─────────────────────────────────────────────────────
 async function carregarPontoHoje() {
   if (!_func) return;
-  const idAtual=_func.id;
+  const idAtual=_func.id, versao=versaoSessaoPonto;
   const [dp, dl, jornadaHoje] = await Promise.all([
     api.get(`/api/ponto/hoje/${_func.id}`),
     api.get(`/api/ponto/auditoria?funcionario_id=${_func.id}&data_ini=${dataHojePonto()}&data_fim=${dataHojePonto()}&limite=20`),
     api.get(`/api/ponto/jornada-dia-hoje/${idAtual}`)
   ]);
-  if(_func?.id!==idAtual)return;
+  if(versao!==versaoSessaoPonto||_func?.id!==idAtual)return;
 
   // Se tabela não existe, cria automaticamente e tenta de novo
   if (!dp.ok && dp.erro?.includes('ponto_registros')) {
@@ -517,6 +511,11 @@ async function carregarPontoHoje() {
     return carregarPontoHoje();
   }
 
+  if(!dp.ok){
+    _funcs=[]; trocar(); renderGrid();
+    document.getElementById('func-instrucao').textContent='Não foi possível abrir este cartão de ponto. Atualize a página ou procure o administrador.';
+    return;
+  }
   _ponto = dp.data;
   if(jornadaHoje.ok&&jornadaHoje.data){
     const j=jornadaHoje.data;
