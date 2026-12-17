@@ -19,7 +19,10 @@
 const express    = require('express');
 const autenticar = require('../middleware/auth');
 const events     = require('../lib/events');
-const { saldoAbertoSQL, registrarRetirada, alterarRetirada } = require('../lib/retiradas-limite');
+const { saldoAbertoSQL, alterarRetirada } = require('../lib/retiradas-limite');
+
+const politica=require('../lib/retiradas-politica');
+const {funcionarioDoPonto}=require('../lib/ponto-identidade');
 
 module.exports = function (pool, app) {
   const r = express.Router();
@@ -76,11 +79,6 @@ module.exports = function (pool, app) {
     ];
     for(const[c,d]of needed) await pool.query(`ALTER TABLE retiradas ADD COLUMN IF NOT EXISTS ${c} ${d}`).catch(()=>{});
     await pool.query(`
-      UPDATE retiradas
-         SET saldo_restante = CASE WHEN COALESCE(status,'pendente')='pago' THEN 0 ELSE valor_total END
-       WHERE saldo_restante IS NULL
-    `).catch(()=>{});
-    await pool.query(`
       CREATE TABLE IF NOT EXISTS pagamentos_retiradas (
         id SERIAL PRIMARY KEY,
         funcionario_id INTEGER NOT NULL REFERENCES funcionarios(id),
@@ -119,20 +117,11 @@ module.exports = function (pool, app) {
         )
       `);
     }
-    await pool.query(`UPDATE retiradas SET mes=TO_CHAR(dt_retirada,'MM/YYYY') WHERE mes IS NULL AND dt_retirada IS NOT NULL`).catch(()=>{});
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ret_funcionario ON retiradas(funcionario_id)`).catch(()=>{});
-    // Corrige retiradas com desconto_pct=100 (valor_total=0) recalculando pelo custo do produto
-    await pool.query(`
-      UPDATE retiradas r SET
-        desconto_pct = 0,
-        valor_total  = ROUND((r.preco_unitario * r.qtd)::numeric, 2)
-      WHERE r.desconto_pct = 100
-        AND r.preco_unitario > 0
-        AND r.valor_total < r.preco_unitario * r.qtd * 0.5
-    `).catch(e => console.warn('[retiradas] fix desconto:', e.message));
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ret_mes ON retiradas(mes)`).catch(()=>{});
   }
-  initTable().catch(e => console.error('[retiradas] initTable:', e.message));
+  const pronto=initTable().then(()=>politica.iniciarPolitica(pool)).then(()=>console.log('[retiradas] fluxo de autorização por loja ativo'));
+  pronto.catch(e => console.error('[retiradas] initTable:', e.message));
 
   // Limite de crédito considera toda a dívida aberta, independentemente do mês.
   async function totalAberto(funcId, lojaId) {
@@ -143,36 +132,33 @@ module.exports = function (pool, app) {
     return parseFloat(rows[0].total);
   }
 
-  // Gestor representa o funcionário comum: ele só enxerga e lança para o
-  // cadastro de funcionário vinculado ao próprio usuário. Administração é
-  // exclusiva do perfil admin.
-  async function carregarEscopo(req, res, next) {
-    if (req.user?.perfil === 'admin') { req.podeRetirada = () => true; return next(); }
-    try {
-      const { rows } = await pool.query(
-        `SELECT u.permissoes, f.id, f.nome, f.limite_retirada
-           FROM usuarios u
-           LEFT JOIN funcionarios f ON f.usuario_id=u.id AND f.ativo=true
-          WHERE u.id=$1
-          ORDER BY f.id LIMIT 1`,
-        [req.user?.id]
-      );
-      if (!rows.length) return res.status(403).json({ ok:false, erro:'Usuário não encontrado' });
-      const permissoes = req.user?.perfil==='gerente_operacional' ? (req.user.permissoes||{}) : (rows[0].permissoes || {});
-      req.podeRetirada = chave => permissoes[chave] === true;
-      req.funcionarioProprio = rows[0].id ? rows[0] : null;
-      if (!req.podeRetirada('retiradas_visualizar_equipe')) {
-        if (!req.funcionarioProprio) return res.status(403).json({ ok:false, erro:'Seu usuário não está vinculado a um funcionário ativo' });
-        req.funcionarioEscopo = req.funcionarioProprio;
+  async function carregarEscopo(req,res,next){
+    try{
+      await pronto;
+      req.podeRetirada=chave=>politica.acesso(req.user,chave);
+      if(!politica.dono(req.user)){
+        const v=await funcionarioDoPonto(pool,req.user);
+        req.funcionarioProprio=v.funcionario||null;
+      }
+      if(!req.podeRetirada('retiradas_visualizar_equipe')){
+        if(!req.funcionarioProprio)return res.status(403).json({ok:false,erro:'Seu login precisa estar vinculado a um único cadastro de funcionário desta loja.'});
+        req.funcionarioEscopo=req.funcionarioProprio;
       }
       next();
-    } catch (e) { res.status(500).json({ ok:false, erro:e.message }); }
+    }catch(e){res.status(503).json({ok:false,erro:'Retiradas indisponíveis no momento.'});}
   }
   const permitir = chave => (req, res, next) => req.podeRetirada?.(chave)
     ? next()
     : res.status(403).json({ ok:false, erro:'Você não possui permissão para esta ação' });
 
   r.use(carregarEscopo);
+  async function temDivergencia(c,loja,retiradas){
+    const ids=retiradas.map(x=>x.politica_aquisicao_id).filter(Boolean);
+    if(!ids.length)return false;
+    const {rows}=await c.query(`SELECT id FROM retiradas_politica WHERE loja_id=$1 AND id=ANY($2::int[])
+      AND divergencia_em IS NOT NULL AND resolvido_em IS NULL LIMIT 1`,[loja,ids]);
+    return rows.length>0;
+  }
 
   // ── GET /limites — todos em uma chamada; funcionário recebe apenas o seu ─
   r.get('/limites', async (req, res) => {
@@ -184,24 +170,32 @@ module.exports = function (pool, app) {
       const params = [req.user.lojaId], filtro = req.funcionarioEscopo
         ? (params.push(req.funcionarioEscopo.id), `AND f.id = $2`)
         : '';
+      params.push(mesRef);
       const { rows } = await pool.query(`
         SELECT f.id, f.nome,
                COALESCE(f.limite_retirada,0)::numeric AS limite,
+               f.vale_alimentacao,
+               COALESCE((SELECT SUM(p.total_beneficio) FROM retiradas_politica p WHERE p.loja_id=f.loja_id
+                 AND p.funcionario_id=f.id AND p.mes=$${params.length} AND p.status IN ('aguardando','aprovado')),0) AS beneficio_usado,
           COALESCE(SUM(${saldoAbertoSQL('ret')}),0)::numeric AS usado
           FROM funcionarios f
           LEFT JOIN retiradas ret ON ret.funcionario_id=f.id AND ret.loja_id=f.loja_id
          WHERE f.ativo=true AND f.loja_id=$1 ${filtro}
-         GROUP BY f.id, f.nome, f.limite_retirada
+         GROUP BY f.id, f.nome, f.limite_retirada, f.vale_alimentacao, f.loja_id
          ORDER BY f.nome
       `, params);
       res.json({ ok:true, funcionarioProprioId:req.funcionarioProprio?.id || null, permissoes: {
         visualizarEquipe:req.podeRetirada('retiradas_visualizar_equipe'),
+        aprovarDesconto:politica.dono(req.user),
         lancarEquipe:req.podeRetirada('retiradas_lancar_equipe'),
         pagamentos:req.podeRetirada('retiradas_pagamentos'),
         pdv:req.podeRetirada('retiradas_pdv'),
         editar:req.podeRetirada('retiradas_editar')
       }, data:rows.map(x => ({
-        ...x,
+        id:x.id,nome:x.nome,
+        beneficio_mes:politica.teto(x.vale_alimentacao)/100,
+        beneficio_usado:Number(x.beneficio_usado),
+        beneficio_disponivel:Math.max(0,politica.teto(x.vale_alimentacao)/100-Number(x.beneficio_usado)),
         limite:Number(x.limite), usado:Number(x.usado),
         saldo:Math.max(0, Number(x.limite)-Number(x.usado))
       })) });
@@ -309,7 +303,7 @@ module.exports = function (pool, app) {
       if (!func.length) return res.status(404).json({ ok:false, erro:'Funcionário não encontrado.' });
 
       const { rows } = await pool.query(`
-        SELECT ret.id,ret.dt_retirada,ret.descricao,ret.qtd,ret.preco_unitario,ret.valor_total,
+        SELECT ret.id,ret.dt_retirada,ret.descricao,ret.qtd,ret.preco_unitario,ret.valor_total,ret.politica_aquisicao_id,
                ret.status,ret.saldo_restante,ret.dt_pagamento,ret.observacao,
                p.descricao AS produto_descricao
         FROM retiradas ret
@@ -414,7 +408,7 @@ module.exports = function (pool, app) {
     const funcionarioId = Number(req.body.funcionarioId);
     const itens = Array.isArray(req.body.itens) ? req.body.itens : [];
     const ids = [...new Set(itens.map(x=>Number(x.id)).filter(Number.isInteger))];
-    const formaPagamento = ['vale','pix'].includes(req.body.formaPagamento) ? req.body.formaPagamento : null;
+    const formaPagamento = ['vale','pix','folha'].includes(req.body.formaPagamento) ? req.body.formaPagamento : null;
     if (!Number.isInteger(funcionarioId) || !ids.length || !formaPagamento)
       return res.status(400).json({ok:false,erro:'Informe relatório e forma de pagamento válidos.'});
 
@@ -422,16 +416,24 @@ module.exports = function (pool, app) {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(`
-        SELECT id, funcionario_id, dt_retirada, descricao, valor_total, status,
+        SELECT id, funcionario_id, dt_retirada, descricao, valor_total, status, politica_aquisicao_id,
                COALESCE(saldo_restante,CASE WHEN COALESCE(status,'pendente')='pago' THEN 0 ELSE valor_total END)::numeric AS saldo
           FROM retiradas
-         WHERE id = ANY($1::int[])
+         WHERE id = ANY($1::int[]) AND loja_id=$2
          ORDER BY dt_retirada,id
          FOR UPDATE
-      `,[ids]);
+      `,[ids,req.user.lojaId]);
 
       const mapaEsperado = new Map(itens.map(x=>[Number(x.id),Number(x.saldoEsperado)]));
       const problemas = [];
+      const novos=rows.some(r=>r.politica_aquisicao_id);
+      const assinatura=String(req.body.referenciaAssinatura||'').trim().slice(0,500);
+      if(novos&&await temDivergencia(client,req.user.lojaId,rows))problemas.push('Há retirada com divergência ainda aberta.');
+      if(novos&&formaPagamento==='vale')problemas.push('Para retiradas da nova política, use PIX ou desconto em folha autorizado por escrito.');
+      if(formaPagamento==='folha'&&(req.body.autorizacaoAssinada!==true||!assinatura))
+        problemas.push('Informe a referência do relatório com autorização expressa assinada pelo funcionário.');
+      if(formaPagamento==='folha'&&rows.some(r=>!r.politica_aquisicao_id))
+        problemas.push('Separe lançamentos antigos e novos em relatórios distintos para desconto em folha.');
       if (rows.length !== ids.length) problemas.push('Um ou mais itens do relatório não existem mais.');
       for (const r of rows) {
         if (Number(r.funcionario_id) !== funcionarioId) problemas.push('Item '+r.id+' pertence a outro funcionário.');
@@ -458,7 +460,7 @@ module.exports = function (pool, app) {
         RETURNING *
       `,[
         funcionarioId, req.body.dataPagamento || null, total, formaPagamento,
-        req.body.observacao || 'Baixa integral por relatório assinado', req.user?.id || null
+        [req.body.observacao || 'Baixa integral por relatório assinado',assinatura&&'Autorização assinada: '+assinatura].filter(Boolean).join(' | '), req.user?.id || null
       ]);
 
       const abatimentos=[];
@@ -489,7 +491,7 @@ module.exports = function (pool, app) {
     try {
       const { mes } = req.query;
       const funcionario_id = req.funcionarioEscopo?.id || req.query.funcionario_id;
-      const conds = [], params = [];
+      const conds = ['ret.loja_id=$1'], params = [req.user.lojaId];
       if (mes) { params.push(mes); conds.push(`ret.mes = $${params.length}`); }
       if (funcionario_id) { params.push(parseInt(funcionario_id)); conds.push(`ret.funcionario_id = $${params.length}`); }
 
@@ -539,6 +541,8 @@ module.exports = function (pool, app) {
     const lojaId = Number(req.user?.lojaId);
     const funcionarioId = Number(req.body.funcionarioId);
     const valorPago = Number(req.body.valorPago);
+    if(/folha|vale/i.test(String(req.body.formaPagamento||'')))
+      return res.status(422).json({ok:false,erro:'Para desconto em folha ou vale, use o relatório individual assinado.'});
     const criterio = req.body.criterio === 'selecionadas' ? 'selecionadas' : 'antigas';
     const idsInformados = req.body.retiradaIds ?? [];
     if (!Array.isArray(idsInformados) || idsInformados.some(id=>!Number.isSafeInteger(Number(id)) || Number(id)<=0))
@@ -562,7 +566,7 @@ module.exports = function (pool, app) {
         filtroIds = `AND id = ANY($3::int[])`;
       }
       const { rows: pendentes } = await client.query(`
-        SELECT id, dt_retirada, valor_total,
+        SELECT id, dt_retirada, valor_total, politica_aquisicao_id,
                COALESCE(saldo_restante, CASE WHEN COALESCE(status,'pendente')='pago' THEN 0 ELSE valor_total END)::numeric AS saldo
           FROM retiradas
          WHERE funcionario_id=$1 AND loja_id=$2
@@ -572,6 +576,10 @@ module.exports = function (pool, app) {
          ORDER BY dt_retirada ASC, id ASC
          FOR UPDATE
       `, params);
+      if(await temDivergencia(client,lojaId,pendentes)){
+        await client.query('ROLLBACK');
+        return res.status(409).json({ok:false,erro:'Há retirada com divergência ainda aberta. Trate-a ou selecione outros lançamentos.'});
+      }
       const saldoAlvo = pendentes.reduce((s, x) => s + Number(x.saldo || 0), 0);
       if (!pendentes.length) {
         await client.query('ROLLBACK');
@@ -634,32 +642,96 @@ module.exports = function (pool, app) {
       const { rows } = await pool.query(`
         SELECT COUNT(*) AS total, COALESCE(SUM(${saldoAbertoSQL()}),0) AS valor
         FROM retiradas
-        WHERE COALESCE(status,'pendente') <> 'pago'
-      `);
-      res.json({ ok:true, total:parseInt(rows[0].total||0), valor:parseFloat(rows[0].valor||0) });
+        WHERE loja_id=$1 AND COALESCE(status,'pendente') <> 'pago'
+      `,[req.user.lojaId]);
+      const {rows:[p]}=await pool.query(`SELECT COUNT(*)::int AS total FROM retiradas_politica
+        WHERE loja_id=$1 AND (status IN ('aguardando','cobrar_etiqueta') OR (divergencia_em IS NOT NULL AND resolvido_em IS NULL))`,[req.user.lojaId]);
+      res.json({ok:true,total:parseInt(rows[0].total||0)+Number(p.total||0),valor:parseFloat(rows[0].valor||0),conferencia:Number(p.total||0)});
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });
 
   // ── POST / ─────────────────────────────────────────────────────────────────
-  r.post('/', async (req, res) => {
-    const ret = req.body;
-    if (!req.podeRetirada('retiradas_lancar_equipe') && !req.funcionarioProprio && req.user?.perfil !== 'admin')
-      return res.status(403).json({ ok:false, erro:'Seu usuário não está vinculado a um funcionário ativo' });
-    if (req.funcionarioEscopo || (!req.podeRetirada('retiradas_lancar_equipe') && req.funcionarioProprio))
-      ret.funcionarioId = (req.funcionarioEscopo || req.funcionarioProprio).id;
-    if (!ret.funcionarioId || (!ret.itens && !ret.descricao)) {
-      return res.status(400).json({ ok: false, erro: 'funcionarioId e descricao obrigatórios' });
+  r.post('/', permitir('retiradas_lancar_equipe'), async (req,res)=>{
+    try{res.json({ok:true,...await politica.registrarComPolitica(pool,req,req.body||{})});}
+    catch(e){res.status(e.status||500).json({ok:false,erro:e.message});}
+  });
+
+  r.get('/politica',async(req,res)=>{
+    const args=[req.user.lojaId], partes=['p.loja_id=$1'];
+    if(req.funcionarioEscopo){args.push(req.funcionarioEscopo.id);partes.push('p.funcionario_id=$'+args.length);}
+    if(/^\d{2}\/\d{4}$/.test(req.query.mes||'')){
+      args.push(req.query.mes);
+      partes.push(req.funcionarioEscopo?'p.mes=$'+args.length:"(p.mes=$"+args.length+" OR p.status IN ('aguardando','cobrar_etiqueta') OR (p.divergencia_em IS NOT NULL AND p.resolvido_em IS NULL))");
     }
-    if (req.user?.perfil !== 'admin' && !ret.itens && !ret.produtoId) {
-      return res.status(400).json({ ok:false, erro:'Selecione um produto cadastrado para registrar a retirada' });
-    }
-    try {
-      const resultado = await registrarRetirada(pool, req, ret);
-      res.json({ ok: true, ...resultado });
-    } catch (e) {
-      res.status(e.status || 500).json({ ok:false, erro:e.message, saldo:e.saldo,
-        pagamento_minimo:e.pagamento_minimo, total_retirada:e.total_retirada });
-    }
+    try{
+      const {rows}=await pool.query(`SELECT p.id,p.funcionario_id,f.nome AS funcionario_nome,p.modalidade,p.status,p.retirada_em,
+        p.total_beneficio,p.total_etiqueta,p.itens,p.ciencia_em,p.divergencia,p.divergencia_em,p.resolucao,p.resolvido_em,p.motivo_decisao,
+        p.criado_em,p.decidido_em,g.nome AS gerente_nome,d.nome AS decisor_nome,p.canal,p.referencia
+        FROM retiradas_politica p JOIN funcionarios f ON f.id=p.funcionario_id AND f.loja_id=p.loja_id
+        LEFT JOIN usuarios g ON g.id=p.gerente_id LEFT JOIN usuarios d ON d.id=p.decisor_id
+        WHERE ${partes.join(' AND ')} ORDER BY (p.status IN ('aguardando','cobrar_etiqueta')) DESC,p.criado_em DESC LIMIT 300`,args);
+      if(req.funcionarioEscopo)for(const p of rows){delete p.referencia;p.itens=p.itens.map(({descricao,qtd,etiqueta,beneficio})=>({descricao,qtd,etiqueta,beneficio}));}
+      res.json({ok:true,data:rows});
+    }catch(e){res.status(500).json({ok:false,erro:e.message});}
+  });
+
+  r.post('/politica/:id/:acao',async(req,res)=>{
+    const id=Number(req.params.id),acao=req.params.acao,body=req.body||{},loja=req.user.lojaId;
+    if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Registro inválido.'});
+    try{
+      if(['aprovar','recusar','receber_etiqueta'].includes(acao))await politica.decidirPolitica(pool,req,id,acao,body);
+      else{
+        const motivo=String(body.motivo||'').trim().slice(0,1000);
+        if(acao==='resolver'&&!politica.dono(req.user))return res.status(403).json({ok:false,erro:'Somente o proprietário resolve divergências.'});
+        if(['ciencia','divergencia'].includes(acao)&&!req.funcionarioProprio)return res.status(403).json({ok:false,erro:'Ação disponível somente para o titular.'});
+        if(['divergencia','resolver'].includes(acao)&&!motivo)return res.status(400).json({ok:false,erro:'Informe a descrição da divergência ou da tratativa.'});
+        const base='WHERE loja_id=$1 AND id=$2';
+        let sql,args=[loja,id,req.user.id];
+        if(acao==='ciencia'){
+          sql=`UPDATE retiradas_politica SET ciencia_id=$3,ciencia_em=NOW() ${base} AND funcionario_id=$4 AND ciencia_em IS NULL
+            AND status IN ('registrado','aprovado','pago_etiqueta') AND (divergencia_em IS NULL OR resolvido_em IS NOT NULL)`;
+          args.push(req.funcionarioProprio.id);
+        }else if(acao==='divergencia'){
+          sql=`UPDATE retiradas_politica SET divergencia_id=$3,divergencia_em=NOW(),divergencia=$5 ${base} AND funcionario_id=$4 AND divergencia_em IS NULL`;
+          args.push(req.funcionarioProprio.id,motivo);
+        }else if(acao==='resolver'){
+          sql=`UPDATE retiradas_politica SET resolvido_por=$3,resolvido_em=NOW(),resolucao=$4 ${base} AND divergencia_em IS NOT NULL AND resolvido_em IS NULL`;
+          args.push(motivo);
+        }else return res.status(400).json({ok:false,erro:'Ação inválida.'});
+        const resultado=await pool.query(sql,args);
+        if(!resultado.rowCount)return res.status(409).json({ok:false,erro:'Ação indisponível para este registro.'});
+      }
+      res.json({ok:true});
+    }catch(e){res.status(e.status||500).json({ok:false,erro:e.message});}
+  });
+
+  r.get('/politica-restricoes',async(req,res)=>{
+    if(!politica.dono(req.user))return res.status(403).json({ok:false,erro:'Acesso reservado ao proprietário.'});
+    try{
+      const {rows}=await pool.query(`SELECT r.tipo,r.alvo_id,r.motivo,
+        CASE WHEN r.tipo='produto' THEN p.descricao ELSE f.nome END AS nome
+        FROM retiradas_politica_restricoes r
+        LEFT JOIN produtos p ON r.tipo='produto' AND p.id=r.alvo_id AND p.loja_id=r.loja_id
+        LEFT JOIN funcionarios f ON r.tipo='funcionario' AND f.id=r.alvo_id AND f.loja_id=r.loja_id
+        WHERE r.loja_id=$1 AND r.ativo ORDER BY r.tipo,nome`,[req.user.lojaId]);
+      res.json({ok:true,data:rows});
+    }catch(e){res.status(500).json({ok:false,erro:e.message});}
+  });
+  r.post('/politica-restricoes',async(req,res)=>{
+    if(!politica.dono(req.user))return res.status(403).json({ok:false,erro:'Ação reservada ao proprietário.'});
+    const {tipo,codigo,alvoId,ativo}=req.body||{},motivo=String(req.body?.motivo||'').trim().slice(0,500),loja=req.user.lojaId;
+    if(!['produto','funcionario'].includes(tipo)||typeof ativo!=='boolean'||!motivo)return res.status(400).json({ok:false,erro:'Informe a regra e o motivo.'});
+    const query=tipo==='produto'
+      ? 'SELECT id FROM produtos WHERE loja_id=$1 AND '+(ativo?'codigo=$2':'id=$2')
+      : 'SELECT id FROM funcionarios WHERE loja_id=$1 AND id=$2';
+    try{
+      const {rows:[item]}=await pool.query(query,[loja,tipo==='produto'&&ativo?String(codigo||'').trim():Number(alvoId)||null]);
+      if(!item)return res.status(404).json({ok:false,erro:'Cadastro não encontrado nesta loja.'});
+      await pool.query(`INSERT INTO retiradas_politica_restricoes(loja_id,tipo,alvo_id,motivo,ativo,usuario_id)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(loja_id,tipo,alvo_id) DO UPDATE
+        SET motivo=EXCLUDED.motivo,ativo=EXCLUDED.ativo,usuario_id=EXCLUDED.usuario_id,atualizado_em=NOW()`,[loja,tipo,item.id,motivo,ativo,req.user.id]);
+      res.json({ok:true});
+    }catch(e){res.status(500).json({ok:false,erro:e.message});}
   });
 
   // ── PUT /:id ───────────────────────────────────────────────────────────────
@@ -723,9 +795,11 @@ module.exports = function (pool, app) {
     const marcarPago = req.body.marcarPago !== false && req.body.marcarPago !== 'false';
     try {
       const { rows } = await pool.query(
-        `SELECT usuario_id, funcionario_id FROM retiradas WHERE id=$1`, [id]
+        `SELECT usuario_id, funcionario_id, politica_aquisicao_id FROM retiradas WHERE id=$1 AND loja_id=$2`, [id,req.user.lojaId]
       );
       if (!rows.length) return res.status(404).json({ ok:false, erro:'Retirada não encontrada' });
+
+      if(rows[0].politica_aquisicao_id)return res.status(409).json({ok:false,erro:'Use o pagamento registrado no histórico ou o relatório assinado.'});
 
       // Garantir colunas existem (idempotente)
       await Promise.all([
@@ -762,7 +836,8 @@ module.exports = function (pool, app) {
   // ── DELETE /:id ────────────────────────────────────────────────────────────
   r.delete('/:id', permitir('retiradas_editar'), async (req, res) => {
     try {
-      await pool.query(`DELETE FROM retiradas WHERE id = $1`, [parseInt(req.params.id)]);
+      const d=await pool.query(`DELETE FROM retiradas WHERE id=$1 AND loja_id=$2 AND politica_aquisicao_id IS NULL`,[parseInt(req.params.id),req.user.lojaId]);
+      if(!d.rowCount)return res.status(409).json({ok:false,erro:'Registro indisponível ou protegido pela política de retiradas.'});
       res.json({ ok: true });
     } catch (e) { res.status(500).json({ ok: false, erro: e.message }); }
   });

@@ -9,6 +9,7 @@
 
 const express    = require('express');
 const autenticar = require('../middleware/auth');
+const {acesso:acessoRetiradas}=require('../lib/retiradas-politica');
 
 module.exports = function(pool) {
   const r = express.Router();
@@ -17,7 +18,7 @@ module.exports = function(pool) {
   // ── Cache in-memory para /resumo (60s) ────────────────────────────────────
   // Invalida automaticamente em eventos de estoque/faturamento/boleto
   let _cacheResumo = null;
-  let _cacheResumoTs = 0;
+  let _cacheResumoTs = 0, _cacheResumoChave=null;
   const CACHE_TTL = 60 * 1000; // 60 segundos
 
   function invalidarCacheResumo() {
@@ -26,8 +27,10 @@ module.exports = function(pool) {
   }
 
   r.get('/resumo', async (req, res) => {
-    // Servir do cache se válido
-    if (_cacheResumo && Date.now() - _cacheResumoTs < CACHE_TTL) {
+    const equipe=acessoRetiradas(req.user,'retiradas_visualizar_equipe');
+    const chaveCache=req.user.lojaId+':'+equipe;
+    // Servir do cache apenas para a mesma loja e visibilidade.
+    if (_cacheResumo && _cacheResumoChave===chaveCache && Date.now() - _cacheResumoTs < CACHE_TTL) {
       return res.json(_cacheResumo);
     }
     try {
@@ -141,8 +144,8 @@ module.exports = function(pool) {
            FROM perdas WHERE mes=$1`, [mes]),
 
         // operacional: retiradas do mês
-        q(`SELECT COALESCE(SUM(valor_total),0) AS total, COUNT(*) AS n
-           FROM retiradas WHERE mes=$1`, [mes]),
+        equipe ? q(`SELECT COALESCE(SUM(valor_total),0) AS total, COUNT(*) AS n
+           FROM retiradas WHERE mes=$1 AND loja_id=$2`, [mes,req.user.lojaId]) : Promise.resolve({rows:[]}),
 
         // operacional: lançamentos DRE sem categoria
         q(`SELECT COUNT(*) AS n FROM dre_lancamentos
@@ -321,6 +324,7 @@ module.exports = function(pool) {
       }};
       // Salvar no cache
       _cacheResumo = payload;
+      _cacheResumoChave = chaveCache;
       _cacheResumoTs = Date.now();
       res.json(payload);
 

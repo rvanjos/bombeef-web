@@ -251,6 +251,7 @@ module.exports = function (pool, app) {
 
   r.post('/funcionarios', requireNivel('gestor'), async (req, res) => {
     const f = req.body;
+    if(f.usuarioId&&req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Somente o proprietário pode vincular contas de funcionários.'});
     if (!f.nome) return res.status(400).json({ ok: false, erro: 'nome obrigatório' });
     try {
       const { rows } = await pool.query(`
@@ -268,6 +269,10 @@ module.exports = function (pool, app) {
       // usuario_id: se veio no body (mesmo null), atualiza; se não veio, mantém o existente
       const temUsuarioId = 'usuarioId' in f;
       const usuarioIdVal = temUsuarioId ? (f.usuarioId ? parseInt(f.usuarioId) : null) : undefined;
+      if(temUsuarioId&&req.user?.perfil!=='admin'){
+        const {rows:[atual]}=await pool.query('SELECT usuario_id FROM funcionarios WHERE id=$1 AND loja_id=$2',[Number(req.params.id),req.user.lojaId]);
+        if(!atual||Number(atual.usuario_id)!==Number(usuarioIdVal))return res.status(403).json({ok:false,erro:'Somente o proprietário pode alterar o vínculo do funcionário.'});
+      }
 
       const sets = [
         'nome            = COALESCE($1, nome)',

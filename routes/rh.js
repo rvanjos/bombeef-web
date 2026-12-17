@@ -738,6 +738,7 @@ module.exports = function (pool, app) {
       const { rows: retiradas } = await pool.query(`
         SELECT COALESCE(SUM(valor_total), 0) AS total
         FROM retiradas WHERE funcionario_id = $1 AND mes = $2
+          AND to_jsonb(retiradas)->>'politica_aquisicao_id' IS NULL
       `, [funcionario_id, mes]);
 
       // Dados base do funcionário
@@ -876,7 +877,8 @@ module.exports = function (pool, app) {
           COALESCE((SELECT SUM(valor)       FROM rh_pagamentos
                     WHERE funcionario_id=f.id AND mes_ref=$1 AND status='aprovado'), 0)                 AS total_extras,
           COALESCE((SELECT SUM(valor_total) FROM retiradas
-                    WHERE funcionario_id=f.id AND mes=$1), 0)                                          AS total_retiradas
+                    WHERE funcionario_id=f.id AND mes=$1
+                      AND to_jsonb(retiradas)->>'politica_aquisicao_id' IS NULL), 0)                                          AS total_retiradas
         FROM funcionarios f
         LEFT JOIN rh_fichas fi ON fi.funcionario_id = f.id AND fi.mes_ref = $1
         WHERE f.ativo = true AND COALESCE(f.freelancer,false) = false
@@ -1237,7 +1239,8 @@ module.exports = function (pool, app) {
           COALESCE((SELECT SUM(valor) FROM rh_pagamentos
                     WHERE funcionario_id=f.id AND mes_ref=$1 AND status='aprovado'), 0) AS total_extras,
           COALESCE((SELECT SUM(valor_total) FROM retiradas
-                    WHERE funcionario_id=f.id AND mes=$1), 0) AS total_retiradas
+                    WHERE funcionario_id=f.id AND mes=$1
+                      AND to_jsonb(retiradas)->>'politica_aquisicao_id' IS NULL), 0) AS total_retiradas
         FROM funcionarios f
         LEFT JOIN rh_fichas fi ON fi.funcionario_id=f.id AND fi.mes_ref=$1
         WHERE f.ativo=true AND COALESCE(f.freelancer,false)=false ${whereFunc}
@@ -1271,6 +1274,7 @@ module.exports = function (pool, app) {
         FROM retiradas r
         LEFT JOIN produtos p ON p.id = r.produto_id
         WHERE r.funcionario_id = ANY($1::int[]) AND r.mes = $2
+          AND to_jsonb(r)->>'politica_aquisicao_id' IS NULL
         ORDER BY r.funcionario_id, r.dt_retirada ASC
       `, [funcIds, mes]);
 
