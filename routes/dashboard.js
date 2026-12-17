@@ -9,6 +9,7 @@
 
 const express    = require('express');
 const autenticar = require('../middleware/auth');
+const {acesso:acessoRetiradas}=require('../lib/retiradas-politica');
 
 module.exports = function (pool) {
   const r = express.Router();
@@ -66,9 +67,9 @@ module.exports = function (pool) {
           WHERE COALESCE(mes, TO_CHAR(dt_perda,'MM/YYYY')) = $1
         `, [mes]),
         // M5: Retiradas
-        safeQuery(
-          `SELECT COALESCE(SUM(valor_total),0) AS total FROM retiradas WHERE mes=$1`, [mes]
-        ),
+        acessoRetiradas(req.user,'retiradas_visualizar_equipe') ? safeQuery(
+          `SELECT COALESCE(SUM(valor_total),0) AS total FROM retiradas WHERE mes=$1 AND loja_id=$2`, [mes,req.user.lojaId]
+        ) : Promise.resolve({rows:[]}),
         // M2: DRE — lê resultado calculado e salvo (res_final) + transactions para fallback
         safeQuery(
           `SELECT dados_json, res_receitas, res_despesas, res_cmv, res_lucro_bruto, res_lucro_op, res_final

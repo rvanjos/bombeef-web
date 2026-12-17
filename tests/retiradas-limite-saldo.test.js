@@ -97,10 +97,10 @@ test('prévia informa mínimo e campo permite pagamento opcional',()=>{
 });
 test('tela envia lote uma vez e mantém os itens quando o backend exige pagamento',async()=>{
   const src=fs.readFileSync('public/retiradas.html','utf8'),els={};
-  const values={'r-func':'7','r-obs':'Teste','r-dt':'2026-10-23','ret-desc-0':'Produto','ret-qtd-0':'1','ret-preco-0':'150','ret-prodId-0':'9','ret-cod-0':'X','r-pago-agora':'50','r-forma-agora':'pix'};
+  const values={'r-func':'7','r-obs':'Teste','r-dt':'2026-10-23','r-hora':'10:00','r-modalidade':'etiqueta','r-canal':'loja','r-referencia':'','ret-desc-0':'Produto','ret-qtd-0':'1','ret-preco-0':'150','ret-prodId-0':'9','ret-cod-0':'X','r-pago-agora':'50','r-forma-agora':'pix'};
   for(const [k,v] of Object.entries(values))els[k]={value:v};els['btn-salvar']={};els['r-pagamento-previa']={};
   let confirmar,called=0,body,closed=false;
-  const ctx={document:{getElementById:id=>els[id],querySelectorAll:()=>[{id:'ret-item-0'}]},retSalvando:false,
+  const ctx={document:{getElementById:id=>els[id],querySelectorAll:()=>[{id:'ret-item-0'}]},retSalvando:false,permissoesRet:{lancarEquipe:true},
     api:{post:async(p,b)=>{called++;body=b;return new Promise(r=>confirmar=r)}},fmt:{brl:String},toast(){},
     fecharModal:()=>closed=true,carregarFuncionarios:async()=>{},carregar:async()=>{}};
   vm.runInNewContext(src.slice(src.indexOf('async function salvar(){'),src.indexOf('// Estado do modal de pagamento')),ctx);

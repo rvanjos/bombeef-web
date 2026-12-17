@@ -128,7 +128,7 @@
           '<table class="rel-table"><thead><tr><th>Data</th><th>Produto</th><th>Quantidade</th><th>Valor</th></tr></thead><tbody>'+
             (linhas||'<tr><td colspan="4">Nenhum valor em aberto neste período.</td></tr>')+
           '</tbody></table>'+
-          '<div style="margin-top:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:9px;padding:11px;font-size:12px;color:#9a3412"><b>Na impressão:</b> o funcionário escolherá ☐ Vale Alimentação ou ☐ PIX e assinará o documento.</div>'+
+          '<div style="margin-top:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:9px;padding:11px;font-size:12px;color:#9a3412"><b>Na impressão:</b> o funcionário escolherá a modalidade disponível para o período e assinará o documento.</div>'+
           '<div id="rel-baixa-status" style="margin-top:12px"></div>'+
           '<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px">'+
             '<div style="font-size:12px;font-weight:800;margin-bottom:8px">Após receber o relatório assinado</div>'+
@@ -136,7 +136,9 @@
               '<div><label style="font-size:10px;font-weight:700;color:var(--muted);display:block;margin-bottom:4px">FORMA ESCOLHIDA PELO FUNCIONÁRIO</label>'+
                 '<select id="rel-baixa-forma" class="flt" style="width:100%" onchange="formaAtual=this.value;atualizarBotaoBaixaRelatorio()">'+
                   '<option value="">— Selecione após a assinatura —</option>'+
-                  '<option value="vale">Desconto no Vale Alimentação</option>'+
+                  ((r.itens||[]).some(x=>x.politica_aquisicao_id)
+                    ? '<option value="folha">Desconto em folha autorizado por escrito</option>'
+                    : '<option value="vale">Desconto no Vale Alimentação</option>')+
                   '<option value="pix">Pagamento via PIX</option>'+
                 '</select></div>'+
               '<div><label style="font-size:10px;font-weight:700;color:var(--muted);display:block;margin-bottom:4px">DATA DA BAIXA</label>'+
@@ -153,7 +155,7 @@
     const forma=document.getElementById('rel-baixa-forma')?.value||'';
     formaAtual=forma;
     const btn=document.getElementById('btn-confirmar-baixa-rel');
-    if(btn) btn.disabled=!(validacaoBaixaAtual?.ok && validacaoBaixaAtual?.apto && ['vale','pix'].includes(forma));
+    if(btn) btn.disabled=!(validacaoBaixaAtual?.ok && validacaoBaixaAtual?.apto && ['vale','pix','folha'].includes(forma));
   };
 
   window.validarBaixaRelatorioUI = async function(){
@@ -171,15 +173,18 @@
     }
 
     formaAtual=document.getElementById('rel-baixa-forma')?.value||'';
-    if(!['vale','pix'].includes(formaAtual)){ window.BB?.toast?.('⚠️ Selecione a forma de pagamento marcada pelo funcionário'); return; }
-    const formaLabel=formaAtual==='vale'?'Desconto no Vale Alimentação':'Pagamento via PIX';
-    const msg='Confirmar pagamento de TODOS os '+conf.quantidade+' itens deste relatório?\n\nTotal: '+brl(conf.total)+'\nForma: '+formaLabel+'\n\nEsta ação registrará a baixa financeira dos itens.';
+    if(!['vale','pix','folha'].includes(formaAtual)){ window.BB?.toast?.('⚠️ Selecione a forma de pagamento marcada pelo funcionário'); return; }
+    const formaLabel=formaAtual==='folha'?'Desconto em folha autorizado por escrito':formaAtual==='vale'?'Desconto no Vale Alimentação':'Pagamento via PIX';
+    const referenciaAssinatura=formaAtual==='folha'?window.prompt('Informe a referência do relatório assinado que autoriza este desconto em folha:','')?.trim():'';
+    if(formaAtual==='folha'&&!referenciaAssinatura)return;
+    const msg='Confirmar pagamento de TODOS os '+conf.quantidade+' itens deste relatório?\n\nTotal: '+brl(conf.total)+'\nForma: '+formaLabel+'\n\nConfirme somente após o recebimento ou a aplicação do desconto autorizado. Esta ação registrará a baixa financeira dos itens.';
     if(!window.confirm(msg)) return;
 
     const hoje=document.getElementById('rel-baixa-data')?.value||new Date().toISOString().slice(0,10);
     const d=await window.BB.api.post('/api/retiradas/relatorio-periodo/confirmar-baixa',{
       ...payload,
       formaPagamento:formaAtual,
+      referenciaAssinatura,autorizacaoAssinada:formaAtual==='folha'&&!!referenciaAssinatura,
       dataPagamento:hoje,
       observacao:'Baixa integral confirmada pelo relatório de '+dataBR(termoAtual.inicio)+' a '+dataBR(termoAtual.fim)
     });
@@ -228,7 +233,7 @@
       '<table><thead><tr><th>Data</th><th>Produto</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Valor</th></tr></thead><tbody>'+linhas+'</tbody></table>'+
       '<div class="total"><div><div class="lbl">TOTAL DO PERÍODO</div><div class="muted">Valor a pagar/descontar das retiradas em aberto do período selecionado · '+(r.itens||[]).length+' item(ns)</div></div><div class="val">'+brl(r.totais.aberto)+'</div></div>'+
       '<div class="escolha"><h2>FORMA DE PAGAMENTO — FUNCIONÁRIO DEVE ASSINALAR UMA OPÇÃO</h2><div class="opcoes">'+
-        '<div class="opcao"><span class="check"></span> Desconto no Vale Alimentação</div>'+
+        '<div class="opcao"><span class="check"></span> '+((r.itens||[]).some(x=>x.politica_aquisicao_id)?'Desconto em folha expressamente autorizado':'Desconto no Vale Alimentação')+'</div>'+
         '<div class="opcao"><span class="check"></span> Pagamento via PIX</div>'+
       '</div></div>'+
       '<div class="decl">Declaro que conferi os produtos, datas, quantidades e valores relacionados neste relatório, reconheço o total acima e autorizo a quitação pela forma de pagamento que assinalei.</div>'+

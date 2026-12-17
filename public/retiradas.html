@@ -122,6 +122,12 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
 .bb-footer { display: none !important; }
 /* ─────────────────────────────────────────────────────────────────────────── */
 
+[hidden]{display:none!important}
+#ret-politica{margin-bottom:12px}
+.ret-politica-painel{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px}
+.ret-politica-painel>summary{cursor:pointer;font-weight:700}
+.ret-politica-item{border-top:1px solid var(--border);margin-top:8px;padding-top:8px;overflow-wrap:anywhere}
+.ret-politica-acoes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -140,9 +146,9 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
 
   <!-- Toolbar -->
   <div class="toolbar toolbar-card">
-    <button class="btn btn-p" onclick="abrirModal()">＋ Nova Retirada</button>
-    <button class="btn btn-green" id="btn-pagamento-lote" onclick="abrirPagamentoEmLote()">💸 Pagar saldo em aberto</button>
-    <button class="btn btn-s" onclick="abrirRelatorio()">✍️ Gerar relatório para assinatura</button>
+    <button class="btn btn-p" id="btn-nova-retirada" hidden onclick="abrirModal()">＋ Nova Retirada</button>
+    <button class="btn btn-green" id="btn-pagamento-lote" hidden onclick="abrirPagamentoEmLote()">💸 Pagar saldo em aberto</button>
+    <button class="btn btn-s" id="btn-rel-retirada" hidden onclick="abrirRelatorio()">✍️ Gerar relatório para assinatura</button>
     <select class="flt" id="flt-func" onchange="typeof carregar==='function'&&carregar()">
       <option value="">Todos os funcionários</option>
     </select>
@@ -153,7 +159,8 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
       
   </div>
 
-  <div style="margin-bottom:10px"><button class="btn btn-s" onclick="location.href='/retiradas-gestao.html?view=pdv'">✓ Selecionar várias retiradas para PDV ok</button></div>
+  <section id="ret-politica" aria-label="Conferência das retiradas"></section>
+  <div style="margin-bottom:10px"><button class="btn btn-s" id="btn-pdv-equipe" hidden onclick="location.href='/retiradas-gestao.html?view=pdv'">✓ Selecionar várias retiradas para PDV ok</button></div>
   <!-- Tabela -->
   <div class="card">
     <div class="table-scroll"><table class="tbl tbl-desktop" id="tbl-ret">
@@ -223,7 +230,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
           <option value="pix">📱 Pix</option>
           <option value="debito">💳 Cartão Débito</option>
           <option value="transferencia">🏦 Transferência</option>
-          <option value="desconto_folha">📋 Desconto em Folha</option>
+
           <option value="outro">📌 Outro</option>
         </select>
       </div>
@@ -263,6 +270,22 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         </div>
       </div>
 
+      <div class="fg-row">
+        <div class="fg"><label for="r-hora">Hora real da retirada</label><input id="r-hora" type="time" required></div>
+        <div class="fg"><label for="r-modalidade">Condição da compra</label><select id="r-modalidade" onchange="retPoliticaFormulario(true)">
+          <option value="beneficio">Com benefício — aprovação do proprietário</option>
+          <option value="etiqueta">Preço de etiqueta</option>
+          <option value="irregular">Retirada irregular — etiqueta à vista</option>
+        </select></div>
+      </div>
+      <div class="fg"><label for="r-canal">Como a gerente autorizou</label><select id="r-canal" onchange="retPoliticaFormulario()">
+        <option value="loja">Autorização presencial no momento da retirada</option>
+        <option value="whatsapp">Autorização prévia e expressa pelo WhatsApp</option>
+        <option value="irregular">Sem autorização ou registro regular</option>
+      </select></div>
+      <div class="fg" id="r-bloco-referencia" hidden><label for="r-referencia">Referência da mensagem com a autorização</label><input id="r-referencia" maxlength="500" placeholder="Ex.: mensagem de 17/12 às 15h15; preserve a conversa"></div>
+      <div class="limite-alert" id="r-regra-beneficio">Uso pessoal. Não se aplica a produtos promocionais ou especiais. Separe-os em um lançamento pelo preço de etiqueta.</div>
+
       <!-- Itens -->
       <div style="background:#faf7f4;border-radius:9px;padding:10px;margin-bottom:10px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -273,7 +296,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         <div class="ret-itens-header" style="display:grid;grid-template-columns:1fr 65px 100px 70px 24px;gap:5px;padding:0 4px;margin-bottom:4px">
           <span style="font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700">Produto</span>
           <span style="font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700">Qtd</span>
-          <span style="font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700">Preço Custo</span>
+          <span style="font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700">Preço unitário</span>
           <span style="font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700">Total</span>
           <span></span>
         </div>
@@ -366,9 +389,10 @@ async function init(){
 
 async function carregarFuncionarios(){
   const d = await api.get(`/api/retiradas/limites?mes=${mesAtual}`);
-  if(!d.ok) return;
+  if(!d.ok){document.getElementById('ph-sub').textContent=d.erro||'Não foi possível consultar retiradas.';return;}
   permissoesRet=d.permissoes||permissoesRet;
-  document.getElementById('btn-pagamento-lote').style.display = (isAdmin || permissoesRet.pagamentos) ? '' : 'none';
+  for(const [id,p] of [['btn-nova-retirada','lancarEquipe'],['btn-pagamento-lote','pagamentos'],['btn-rel-retirada','pagamentos'],['btn-pdv-equipe','pdv']])
+    document.getElementById(id).hidden=!permissoesRet[p];
   funcionarioProprioId=d.funcionarioProprioId||null;
   limites = d.data || [];
   funcionarios = limites.map(f=>({id:f.id,nome:f.nome,ativo:true}));
@@ -408,7 +432,8 @@ async function carregarLimites(){
       <div class="lc-info">
         <span>${fmt.brl(ld.usado)} em aberto</span>
         <span>${fmt.pct(pct)}</span>
-        <span>Disponível: ${fmt.brl(ld.saldo)} · Limite: ${fmt.brl(ld.limite)}</span>
+        <span>Saldo disponível: ${fmt.brl(ld.saldo)} · Limite: ${fmt.brl(ld.limite)}</span>
+        <span>Benefício no mês: ${fmt.brl(ld.beneficio_disponivel)} disponível de ${fmt.brl(ld.beneficio_mes)}</span>
       </div>
     </div>`;
   }
@@ -437,6 +462,7 @@ window.carregar = async function carregar(){
   document.getElementById('ph-sub').textContent  = `${retiradas.length} retiradas · ${fmt.brl(total)}`;
 
   aplicarFiltros();
+  window.carregarRetPolitica?.();
 }
 
 window.trocarMes = async function trocarMes(){
@@ -470,7 +496,7 @@ function renderizar(lista){
   const em = document.getElementById('empty');
   const tfoot = document.getElementById('tfoot-total');
   const tfootVal = document.getElementById('tfoot-valor');
-  if(!lista.length){ tb.innerHTML=''; em.style.display=''; if(tfoot) tfoot.style.display='none'; return; }
+  if(!lista.length){ const cards=document.getElementById('ret-cards');if(cards) cards.replaceChildren();tb.innerHTML=''; em.style.display=''; if(tfoot) tfoot.style.display='none'; return; }
   em.style.display='none';
   // Cards mobile
   const cardsEl = document.getElementById('ret-cards');
@@ -480,7 +506,7 @@ function renderizar(lista){
     const badgeCusto = semCusto
       ? `<span style="display:inline-block;background:#fef3c7;color:#d97706;border:1px solid #fcd34d;border-radius:6px;font-size:10px;font-weight:700;padding:1px 6px;margin-left:4px">⚠️ Sem custo</span>`
       : '';
-    const btnAtualizar = permissoesRet.editar && semCusto
+    const btnAtualizar = permissoesRet.editar && !r.politica_aquisicao_id && semCusto
       ? `<button class="act-btn" onclick="atualizarCusto(${r.id},${r.produto_id},${r.qtd||1})" title="Buscar custo atual do produto e atualizar" style="color:#d97706">🔄</button>`
       : '';
     const _qtd = parseFloat(r.qtd||1);
@@ -497,7 +523,7 @@ function renderizar(lista){
         ? `<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700">◐ Parcial · falta ${fmt.brl(saldoRestante)}</span>`
         : `<span style="background:#f3f4f6;color:#6b7280;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700">⏳ Pendente</span>`;
     const btnBaixa = !permissoesRet.pagamentos ? '' : isPago
-      ? `<button class="act-btn" onclick="reabrirRetirada(${r.id})" title="Reabrir" style="color:#d97706">↩</button>`
+      ? (r.politica_aquisicao_id?'':`<button class="act-btn" onclick="reabrirRetirada(${r.id})" title="Reabrir" style="color:#d97706">↩</button>`)
       : `<button class="act-btn" onclick="darBaixaRetirada(${r.id})" title="Registrar pagamento antecipado" style="color:#16a34a;font-size:14px">💸</button>`;
     return `<tr${semCusto?' style="background:#fffbeb"':isPago?' style="opacity:.8;background:#f0fdf4"':''}>
       <td>${fmt.date(r.dt_retirada)}</td>
@@ -515,7 +541,7 @@ function renderizar(lista){
           : `<button class="act-btn" onclick="toggleBaixaPDV(${r.id},false)" title="Marcar que baixou no PDV" style="color:#2563eb;font-size:13px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:2px 7px">PDV?</button>`
         }
       </td>
-      <td>${btnBaixa}${permissoesRet.editar?`${btnAtualizar}<button class="act-btn" onclick="editarPreco(${r.id},${_preco},${_qtd})" title="Editar preço" style="color:var(--purple)">✏️</button><button class="act-btn" onclick="excluir(${r.id})" style="color:var(--red-l)">🗑</button>`:''}${!btnBaixa&&!permissoesRet.editar?'—':''}</td>
+      <td>${btnBaixa}${permissoesRet.editar&&!r.politica_aquisicao_id?`${btnAtualizar}<button class="act-btn" onclick="editarPreco(${r.id},${_preco},${_qtd})" title="Editar preço" style="color:var(--purple)">✏️</button><button class="act-btn" onclick="excluir(${r.id})" style="color:var(--red-l)">🗑</button>`:''}${!btnBaixa&&!permissoesRet.editar?'—':''}</td>
     </tr>`;
   }).join('');
 
@@ -526,7 +552,7 @@ function renderizar(lista){
       const _qtd   = parseFloat(r.qtd||1);
       const _preco = parseFloat(r.preco_unitario||0);
       const _total = r.valor_total ? parseFloat(r.valor_total) : _qtd*_preco;
-      const btnBaixaMobile = !permissoesRet.pagamentos ? '' : r.status==='pago'
+      const btnBaixaMobile = !permissoesRet.pagamentos || (r.status==='pago'&&r.politica_aquisicao_id) ? '' : r.status==='pago'
         ? `<button class="act-btn" onclick="reabrirRetirada(${r.id})" title="Reabrir" style="color:#d97706">↩ Reabrir</button>`
         : `<button class="act-btn" onclick="darBaixaRetirada(${r.id})" title="Registrar pagamento" style="color:#16a34a">💸 Pagar</button>`;
       return `<div class="ret-card${semCusto?' style="border-left:3px solid #d97706"':''}">
@@ -544,7 +570,7 @@ function renderizar(lista){
         </div>
         ${(permissoesRet.editar||permissoesRet.pagamentos)?`<div class="ret-card-acoes">
           ${btnBaixaMobile}
-          ${permissoesRet.editar?`
+          ${permissoesRet.editar&&!r.politica_aquisicao_id?`
           <button class="act-btn" onclick="editarPreco(${r.id},${_preco},${_qtd})" style="color:var(--purple);font-size:13px;padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer">✏️ Editar</button>
           <button class="act-btn" onclick="excluir(${r.id})" style="color:var(--red-l);font-size:13px;padding:4px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff5f5;cursor:pointer">🗑</button>
           ${semCusto?`<button onclick="atualizarCusto(${r.id},${r.produto_id},${_qtd})" style="color:#d97706;font-size:13px;padding:4px 10px;border:1px solid #fcd34d;border-radius:6px;background:#fffbeb;cursor:pointer">🔄 Atualizar custo</button>`:''}
@@ -630,6 +656,14 @@ async function confirmarPreco(id, qtd) {
 // ── Modal ──────────────────────────────────────────────────────────────────
 let retLimiteAtual=null, retLimiteCarga=0, retTotalAtual=0, retSalvando=false;
 function abrirModal(){
+  if(!permissoesRet.lancarEquipe){toast('Somente a gerente registra retiradas.');return;}
+  const agora=retDataHoraLocal();
+  document.getElementById('r-dt').value=agora.data;
+  document.getElementById('r-hora').value=agora.hora;
+  document.getElementById('r-modalidade').value='beneficio';
+  document.getElementById('r-canal').value='loja';
+  document.getElementById('r-referencia').value='';
+
   document.getElementById('ret-itens').innerHTML='';
   _retItemIdx=0;
   document.getElementById('r-obs').value='';
@@ -640,6 +674,7 @@ function abrirModal(){
   document.getElementById('r-pagamento-campos').hidden=!permissoesRet.pagamentos;
   document.getElementById('modal-ret').classList.add('open');
   addItemRet(); // primeiro item automático
+  retPoliticaFormulario();
   atualizarLimite();
 }
 window.fecharModal = function fecharModal(id){
@@ -805,7 +840,7 @@ function addItemRet() {
         <input id="ret-qtd-m-${idx}" type="number" step="0.001" min="0.001" value="1"
           oninput="syncRetMobile(${idx},'qtd')"
           placeholder="Qtd" style="padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;text-align:center">
-        <input id="ret-preco-m-${idx}" type="number" step="0.0001" min="0" placeholder="R$ custo"
+        <input id="ret-preco-m-${idx}" readonly type="number" step="0.0001" min="0" placeholder="R$ custo"
           oninput="syncRetMobile(${idx},'preco')"
           style="padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;text-align:right;font-family:monospace">
         <button onclick="removerItemRet(${idx})" style="background:#fee2e2;border:none;cursor:pointer;color:#dc2626;font-size:16px;border-radius:6px;padding:6px 8px;line-height:1">×</button>
@@ -816,7 +851,7 @@ function addItemRet() {
     <input id="ret-qtd-${idx}" type="number" step="0.001" min="0.001" value="1"
       oninput="calcTotalRet()"
       style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center">
-    <input id="ret-preco-${idx}" type="number" step="0.0001" min="0" placeholder="0,00"
+    <input id="ret-preco-${idx}" readonly type="number" step="0.0001" min="0" placeholder="0,00"
       oninput="calcTotalRet()"
       style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right;font-family:monospace">
     <span id="ret-total-${idx}" style="display:flex;align-items:center;justify-content:flex-end;font-size:12px;font-weight:600;font-family:monospace;color:var(--purple)">—</span>
@@ -867,7 +902,10 @@ async function buscarProdRet(idx) {
 
 function selecionarProdRet(idx, p) {
   if (typeof p === 'string') p = JSON.parse(p);
-  const custo = parseFloat(p.preco_custo||0).toFixed(4);
+  const campo=document.getElementById(`ret-preco-${idx}`);
+  campo.dataset.custo=Number(p.preco_custo||0);
+  campo.dataset.etiqueta=Number(p.preco_venda||0);
+  const custo = (document.getElementById('r-modalidade').value==='beneficio'?campo.dataset.custo:campo.dataset.etiqueta);
   document.getElementById(`ret-busca-${idx}`).value    = `${p.codigo||''} — ${p.descricao||''}`.replace(/^— /,'');
   document.getElementById(`ret-prodId-${idx}`).value   = p.id||'';
   document.getElementById(`ret-cod-${idx}`).value      = p.codigo||'';
@@ -928,7 +966,7 @@ function calcTotalRet() {
 }
 
 async function salvar(){
-  if(retSalvando) return;
+  if(retSalvando||!permissoesRet.lancarEquipe) return;
   const funcId = document.getElementById('r-func').value;
   if(!funcId){ toast('Selecione o funcionário'); return; }
   const obs = document.getElementById('r-obs').value;
@@ -955,6 +993,8 @@ async function salvar(){
   try {
     const d=await api.post('/api/retiradas',{
       funcionarioId:Number(funcId),itens,dtRetirada:dt,observacao:obs,
+      horaRetirada:document.getElementById('r-hora').value,modalidade:document.getElementById('r-modalidade').value,
+      canal:document.getElementById('r-canal').value,referencia:document.getElementById('r-referencia').value,
       valorPagoAgora,formaPagamento:document.getElementById('r-forma-agora').value
     });
     if(!d.ok){
@@ -962,11 +1002,11 @@ async function salvar(){
       if(d.pagamento_minimo!==undefined) document.getElementById('r-pagamento-previa').textContent=`Pagamento imediato mínimo atualizado: ${fmt.brl(d.pagamento_minimo)}. Nenhum item foi gravado. Confira o valor recebido e confirme novamente.`;
       return;
     }
-    toast(`✅ ${itens.length} item(s) registrado(s) · Pago agora: ${fmt.brl(d.valor_pago||0)}.`);
+    toast(d.pendente_aprovacao ? 'Retirada registrada. Desconto aguardando aprovação do proprietário.' : d.pendente_etiqueta ? 'Ocorrência registrada. Recebimento à vista pendente.' : `✅ ${itens.length} item(s) registrado(s) · Pago agora: ${fmt.brl(d.valor_pago||0)}.`);
     if(d.aviso) alert(d.aviso);
     retSalvando=false; fecharModal(); await carregarFuncionarios(); await carregar();
   } catch (_) { toast('Não foi possível confirmar. Confira o histórico antes de tentar novamente.'); }
-  finally { retSalvando=false; botao.disabled=false; botao.textContent='💾 Registrar Retirada'; }
+  finally { retSalvando=false; botao.disabled=false; botao.textContent=document.getElementById('r-modalidade').value==='beneficio'?'Registrar e enviar para aprovação':'Registrar retirada'; }
 }
 
 // Estado do modal de pagamento
@@ -1246,14 +1286,15 @@ window.abrirRelatorio = async function abrirRelatorio(){
           if (tipo === 'cadastro_atualizado') {
             if (typeof carregarFuncionarios === 'function') carregarFuncionarios();
           } else {
+            if (typeof carregarFuncionarios === 'function') carregarFuncionarios();
             if (typeof carregar === 'function') carregar();
-            if (typeof carregarLimites === 'function') carregarLimites();
           }
       } catch(_) {}
     }, 400);
   });
 })();
 </script>
+<script src="/js/retiradas-politica.js"></script>
 <script src="/js/retiradas-termo.js?v=20261006-1200"></script>
 </body>
 </html>
