@@ -20,8 +20,15 @@ test('gestão mostra pedidos antes de virarem saldo e os atualiza após aprovaç
   w.confirm=()=>true;
   w.BB={fmt:{brl:n=>'R$ '+Number(n).toFixed(2),date:String},toast(){},modulo(){},api:{
    get:async url=>url.startsWith('/api/retiradas/politica?')?{ok:true,data:[pedido]}:
-     url.includes('/limites')?{ok:true,permissoes:{visualizarEquipe:true,aprovarDesconto:true},data:[]}:{ok:true,data:[]},
-   post:async url=>{posts.push(url);pedido.status='aprovado';return {ok:true};}
+     url.includes('/limites')?{ok:true,permissoes:{visualizarEquipe:true,aprovarDesconto:true},data:[]}:{ok:true,data:pedido.status==='aprovado'?[
+       {id:36,funcionario_id:7,funcionario_nome:'Ana',descricao:'Maminha',mes:'12/2026',valor_total:50,saldo_restante:50,status:'pendente'}
+     ]:[]},
+   post:async (url,body)=>{
+    posts.push([url,JSON.parse(JSON.stringify(body))]);
+    if(url.endsWith('/editar')){pedido.itens[0].qtd=2;pedido.total_beneficio=50;pedido.versao=1;}
+    else pedido.status='aprovado';
+    return {ok:true};
+   }
   }};
   const src=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join('\n;\n');
   w.eval(src+'\n;'+fs.readFileSync('public/js/retiradas-politica.js','utf8')+'\n;window.carregarTeste=carregar;');
@@ -31,10 +38,22 @@ test('gestão mostra pedidos antes de virarem saldo e os atualiza após aprovaç
   assert.match(b.textContent,/Daniela/);
   assert.match(b.textContent,/Maminha/);
   assert.match(w.document.getElementById('k-aberto').textContent,/0\.00/);
+  w.abrirEdicaoRetPolitica(42);
+  const form=b.querySelector('form');
+  form.elements.qtd.value='2';
+  form.elements.motivo.value='Corrigi a quantidade';
+  w.enviarEdicaoRetPolitica(42,{currentTarget:form,preventDefault(){}});
+  await new Promise(r=>setImmediate(r));
   const btn=Array.from(b.querySelectorAll('button')).find(x=>x.textContent==='Aprovar desconto');
   await w.acaoRetPolitica(42,'aprovar',btn);
-  assert.deepEqual(posts,['/api/retiradas/politica/42/aprovar']);
-  assert.match(b.textContent,/Desconto aprovado/);
+  assert.deepEqual(posts,[
+   ['/api/retiradas/politica/42/editar',{versao:0,motivo:'Corrigi a quantidade',quantidades:[2]}],
+   ['/api/retiradas/politica/42/aprovar',{versao:1}]
+  ]);
+  assert.doesNotMatch(b.querySelector('#ret-politica-conferencia').textContent,/Maminha/);
+  assert.match(b.querySelector('#ret-politica-historico').textContent,/Desconto aprovado/);
+  assert.match(w.document.getElementById('tbody').textContent,/Maminha/);
+  assert.match(w.document.getElementById('k-aberto').textContent,/50\.00/);
   assert.doesNotMatch(b.textContent,/Aprovar desconto/);
  }finally{w.close();}
 });

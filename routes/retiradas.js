@@ -666,7 +666,11 @@ module.exports = function (pool, app) {
     try{
       const {rows}=await pool.query(`SELECT p.id,p.funcionario_id,f.nome AS funcionario_nome,p.modalidade,p.status,p.retirada_em,
         p.total_beneficio,p.total_etiqueta,p.itens,p.ciencia_em,p.divergencia,p.divergencia_em,p.resolucao,p.resolvido_em,p.motivo_decisao,
-        p.criado_em,p.decidido_em,g.nome AS gerente_nome,d.nome AS decisor_nome,p.canal,p.referencia
+        p.criado_em,p.decidido_em,
+        jsonb_array_length(p.historico_edicoes) AS versao,
+        p.historico_edicoes->(-1)->>'motivo' AS motivo_edicao,
+        p.historico_edicoes->(-1)->>'em' AS editado_em,
+        g.nome AS gerente_nome,d.nome AS decisor_nome,p.canal,p.referencia
         FROM retiradas_politica p JOIN funcionarios f ON f.id=p.funcionario_id AND f.loja_id=p.loja_id
         LEFT JOIN usuarios g ON g.id=p.gerente_id LEFT JOIN usuarios d ON d.id=p.decisor_id
         WHERE ${partes.join(' AND ')} ORDER BY (p.status IN ('aguardando','cobrar_etiqueta')) DESC,p.criado_em DESC LIMIT 300`,args);
@@ -679,7 +683,7 @@ module.exports = function (pool, app) {
     const id=Number(req.params.id),acao=req.params.acao,body=req.body||{},loja=req.user.lojaId;
     if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Registro inválido.'});
     try{
-      if(['aprovar','recusar','receber_etiqueta'].includes(acao))await politica.decidirPolitica(pool,req,id,acao,body);
+      if(['editar','aprovar','recusar','receber_etiqueta'].includes(acao))await politica.decidirPolitica(pool,req,id,acao,body);
       else{
         const motivo=String(body.motivo||'').trim().slice(0,1000);
         if(acao==='resolver'&&!politica.dono(req.user))return res.status(403).json({ok:false,erro:'Somente o proprietário resolve divergências.'});

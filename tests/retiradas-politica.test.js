@@ -25,3 +25,38 @@ test('limite mensal usa 60% do VA e exclui produtos sem benefício válido',()=>
     assert.throws(()=>validarBeneficio(p,1),{status:422});
   }
 });
+
+test('correção muda quantidades e recalcula os totais pelos preços registrados',()=>{
+  const {corrigirQuantidades}=require('../lib/retiradas-politica');
+  const itens=[{produtoId:1,qtd:2,beneficio:10.69,etiqueta:15.90},{produtoId:2,qtd:1,beneficio:8,etiqueta:10}];
+  assert.deepEqual(corrigirQuantidades(itens,[1.5,0]),{itens:[{...itens[0],qtd:1.5}],beneficio:1604,etiqueta:2385});
+  assert.equal(itens[0].qtd,2);
+  assert.throws(()=>corrigirQuantidades(itens,[0,0]),{status:422});
+  assert.throws(()=>corrigirQuantidades(itens,[1.2345,1]),{status:400});
+});
+test('somente o proprietário corrige, com motivo, teto e registro dos valores anteriores',async()=>{
+  const consultas=[];
+  const p={id:81,mes:'12/2026',status:'aguardando',itens:[{produtoId:1,qtd:2,beneficio:10,etiqueta:15}],total_beneficio:20,total_etiqueta:30,historico_edicoes:[]};
+  const c={release(){},async query(q,args){
+    consultas.push({q,args});
+    if(q.startsWith('SELECT funcionario_id'))return {rows:[{funcionario_id:1}]};
+    if(q.includes('FROM funcionarios'))return {rows:[{id:1,vale_alimentacao:550}]};
+    if(q.startsWith('SELECT *'))return {rows:[p]};
+    if(q.includes('SELECT motivo'))return {rows:[]};
+    if(q.includes('SUM(total_beneficio)'))return {rows:[{total:0}]};
+    return {rows:[]};
+  }};
+  const db={connect:async()=>c},body={quantidades:[1],motivo:'Conferi a quantidade',versao:0};
+  await assert.rejects(decidirPolitica(db,{user:gerente},81,'editar',body),{status:403});
+  await assert.rejects(decidirPolitica(db,{user:admin},81,'recusar',{versao:0}),{status:400});
+  await decidirPolitica(db,{user:admin},81,'editar',body);
+  const up=consultas.find(x=>x.q.includes('historico_edicoes='));
+  assert.deepEqual(up.args.slice(0,2),[1,81]);
+  assert.deepEqual(up.args.slice(3,5),[10,15]);
+  assert.equal(JSON.parse(up.args[5]).antes.beneficio,20);
+  assert.equal(JSON.parse(up.args[5]).motivo,body.motivo);
+  p.historico_edicoes=[{}];
+  await assert.rejects(decidirPolitica(db,{user:admin},81,'aprovar',{versao:0}),{status:409});
+  p.status='aprovado';
+  await assert.rejects(decidirPolitica(db,{user:admin},81,'editar',{...body,versao:1}),{status:409});
+});
