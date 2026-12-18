@@ -10,3 +10,31 @@ test('tela principal abre pagamento sem navegar para Nova retirada e envia saldo
 test('Pagar item permite quitar todos sem sair do modal',async()=>{const {dom,w,el}=tela();try{await w.abrirPag(1);assert.equal(el('m-valor').value,'10.00');w.quitarSaldoPrincipal();assert.equal(el('m-valor').value,'30.00');assert.match(el('m-prev').textContent,/Quita 2/);}finally{dom.window.close()}});
 test('falha mantém formulário e saldo não é confirmado com consulta inválida',async()=>{const{dom,w,el}=tela();try{await w.abrirPagamentoSaldo(7);w.BB.api.post=async()=>({ok:false,erro:'Saldo mudou'});await w.confirmarPag();assert.ok(el('modal-pag').classList.contains('open'));assert.equal(el('m-func').disabled,false);w.BB.api.get=async()=>({ok:false});await w.consultarSaldoPagamento();assert.equal(el('m-confirmar').disabled,true);assert.equal(el('m-valor').value,'');}finally{dom.window.close()}});
 test('pagamento respeita permissão e Nova retirada abre cadastro diretamente',async()=>{const {dom,w,el}=tela();try{w.testPermissoes({pagamentos:false});await w.abrirPagamentoSaldo(7);assert.ok(!el('modal-pag').classList.contains('open'));assert.match(html,/legacy=1&acao=nova/);assert.match(fs.readFileSync('public/retiradas.html','utf8'),/get\('acao'\) === 'nova'\) abrirModal/);}finally{dom.window.close()}});
+
+test('gestão mostra pedidos antes de virarem saldo e os atualiza após aprovação',async()=>{
+ const {JSDOM}=require(process.env.JSDOM_PATH),dom=new JSDOM(html,{runScripts:'outside-only',url:'http://localhost/retiradas-gestao.html'}),w=dom.window;
+ try{
+  const pedido={id:42,funcionario_id:7,funcionario_nome:'Ana',gerente_nome:'Daniela',modalidade:'beneficio',status:'aguardando',
+    itens:[{descricao:'Maminha',qtd:1,beneficio:25,etiqueta:35}],total_beneficio:25,total_etiqueta:35};
+  const b=w.document.getElementById('ret-politica'),posts=[];
+  w.confirm=()=>true;
+  w.BB={fmt:{brl:n=>'R$ '+Number(n).toFixed(2),date:String},toast(){},modulo(){},api:{
+   get:async url=>url.startsWith('/api/retiradas/politica?')?{ok:true,data:[pedido]}:
+     url.includes('/limites')?{ok:true,permissoes:{visualizarEquipe:true,aprovarDesconto:true},data:[]}:{ok:true,data:[]},
+   post:async url=>{posts.push(url);pedido.status='aprovado';return {ok:true};}
+  }};
+  const src=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join('\n;\n');
+  w.eval(src+'\n;'+fs.readFileSync('public/js/retiradas-politica.js','utf8')+'\n;window.carregarTeste=carregar;');
+  await w.carregarTeste();
+  assert.equal(b.hidden,false);
+  assert.equal(b.querySelector('details').open,true);
+  assert.match(b.textContent,/Daniela/);
+  assert.match(b.textContent,/Maminha/);
+  assert.match(w.document.getElementById('k-aberto').textContent,/0\.00/);
+  const btn=Array.from(b.querySelectorAll('button')).find(x=>x.textContent==='Aprovar desconto');
+  await w.acaoRetPolitica(42,'aprovar',btn);
+  assert.deepEqual(posts,['/api/retiradas/politica/42/aprovar']);
+  assert.match(b.textContent,/Desconto aprovado/);
+  assert.doesNotMatch(b.textContent,/Aprovar desconto/);
+ }finally{w.close();}
+});

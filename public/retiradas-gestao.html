@@ -20,6 +20,12 @@
 #m-itens{max-height:140px;overflow:auto;font-size:12px}
 #m-itens>div{padding:5px 0}
 @media(max-width:700px){#modal-pag button,#modal-pag input,#modal-pag select,.top .actions button{min-height:44px}#modal-pag input,#modal-pag select{font-size:16px}}
+#ret-politica{margin:0 0 12px}
+.ret-politica-painel{background:#fff;border:1px solid var(--border,#e6dfd8);border-radius:10px;padding:12px;margin-bottom:8px}
+.ret-politica-painel>summary{cursor:pointer;font-weight:800}
+.ret-politica-item{border-top:1px solid var(--border,#e6dfd8);margin-top:8px;padding-top:8px;overflow-wrap:anywhere}
+.ret-politica-item p{margin:5px 0}
+.ret-politica-acoes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 </style></head>
 <body>
 <div class="wrap">
@@ -35,6 +41,8 @@
     <input type="search" id="busca" placeholder="🔎 Buscar funcionário ou produto">
     <button class="btn primary" onclick="carregar()">↻ Atualizar</button>
   </div>
+
+  <section id="ret-politica" class="ret-politica" aria-label="Conferência e aprovações" hidden></section>
 
   <div class="kpis">
     <div class="kpi"><div class="lab">Retirado no mês</div><div class="val" id="k-mes">—</div><div class="sub" id="k-mes-sub">mês selecionado</div></div>
@@ -83,7 +91,11 @@
 
 <script>
 const {api,fmt,toast}=BB;const $=id=>document.getElementById(id);
-let retiradas=[],limites=[],view='aberto',pagId=null,permissoes={},drawerFunc=null;
+let retiradas=[],limites=[],view='aberto',pagId=null,permissoes={},drawerFunc=null,funcionarioProprio=null;
+window.retPoliticaContexto=()=>({
+  gestao:true,permissoes,funcionarioProprioId:funcionarioProprio,funcionarios:limites,mes:mesRef(),
+  atualizar:carregar
+});
 function num(v){return Number(v||0)}function brl(v){return fmt.brl(num(v))}function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function mesRef(){const v=$('mes').value;if(!v)return'';const[y,m]=v.split('-');return `${m}/${y}`}
 function mesOrdem(m){const [mm,yy]=String(m||'').split('/').map(Number);return (yy||0)*100+(mm||0)}
@@ -99,8 +111,8 @@ function noMes(){const m=mesRef();return base().filter(r=>r.mes===m)}
 function ordenar(a){return [...a].sort((x,y)=>String(y.dt_retirada||'').localeCompare(String(x.dt_retirada||''))||num(y.id)-num(x.id))}
 
 async function init(){const d=new Date();$('mes').value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;$('mes').onchange=()=>{renderTudo();carregarLimites()};$('func').onchange=renderTudo;$('busca').oninput=renderTudo;await carregar();if(new URLSearchParams(location.search).get('view')==='pdv')setView('pdv',document.querySelector('[data-view=pdv]'))}
-async function carregar(){erro('');$('tbody').innerHTML='<tr><td colspan="11" class="empty">Carregando...</td></tr>';try{const[a,b]=await Promise.all([api.get('/api/retiradas'),api.get(`/api/retiradas/limites?mes=${encodeURIComponent(mesRef())}`)]);if(!a?.ok)throw new Error(a?.erro||'Não foi possível carregar as retiradas');if(!b?.ok)throw new Error(b?.erro||'Não foi possível carregar os limites');retiradas=Array.isArray(a.data)?a.data:[];limites=Array.isArray(b.data)?b.data:[];permissoes=b.permissoes||{};montarFuncionarios();renderTudo()}catch(e){erro(e.message||'Erro ao carregar retiradas');$('tbody').innerHTML='<tr><td colspan="11" class="empty">Não foi possível carregar as retiradas. Use o botão Atualizar.</td></tr>'}}
-async function carregarLimites(){const b=await api.get(`/api/retiradas/limites?mes=${encodeURIComponent(mesRef())}`);if(b?.ok){limites=Array.isArray(b.data)?b.data:[];permissoes=b.permissoes||permissoes;montarFuncionarios();renderTudo()}}
+async function carregar(){erro('');$('tbody').innerHTML='<tr><td colspan="11" class="empty">Carregando...</td></tr>';try{const[a,b]=await Promise.all([api.get('/api/retiradas'),api.get(`/api/retiradas/limites?mes=${encodeURIComponent(mesRef())}`)]);if(!a?.ok)throw new Error(a?.erro||'Não foi possível carregar as retiradas');if(!b?.ok)throw new Error(b?.erro||'Não foi possível carregar os limites');retiradas=Array.isArray(a.data)?a.data:[];limites=Array.isArray(b.data)?b.data:[];permissoes=b.permissoes||{};funcionarioProprio=b.funcionarioProprioId;montarFuncionarios();renderTudo();await window.carregarRetPolitica?.()}catch(e){erro(e.message||'Erro ao carregar retiradas');$('tbody').innerHTML='<tr><td colspan="11" class="empty">Não foi possível carregar as retiradas. Use o botão Atualizar.</td></tr>'}}
+async function carregarLimites(){const b=await api.get(`/api/retiradas/limites?mes=${encodeURIComponent(mesRef())}`);if(b?.ok){limites=Array.isArray(b.data)?b.data:[];permissoes=b.permissoes||permissoes;funcionarioProprio=b.funcionarioProprioId;montarFuncionarios();renderTudo();await window.carregarRetPolitica?.()}}
 function montarFuncionarios(){const atual=$('func').value,map=new Map();for(const l of limites)map.set(String(l.id),l.nome);for(const r of retiradas)if(r.funcionario_id&&!map.has(String(r.funcionario_id)))map.set(String(r.funcionario_id),r.funcionario_nome||`Funcionário ${r.funcionario_id}`);$('func').innerHTML='<option value="">Todos os funcionários</option>'+[...map.entries()].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'pt-BR')).map(([id,n])=>`<option value="${id}">${esc(n)}</option>`).join('');if([...map.keys()].includes(atual))$('func').value=atual}
 function abrirPendenciasPDV(){setView('pdv',document.querySelector('[data-view=pdv]'));$('painel-lista').scrollIntoView({block:'start'});}
 function renderTudo(){$('nova-ret-gestao').hidden=permissoes.lancarEquipe!==true;$('acao-pdv').hidden=!pode('pdv');$('pagar-saldo').hidden=!pode('pagamentos');renderKpis();renderAlerta();render();if(drawerFunc)renderDrawer(drawerFunc)}
@@ -210,7 +222,8 @@ async function marcarPDVLote(){
 }
 async function pdv(id,desfazer){if(desfazer&&!confirm('Desfazer a baixa no PDV?'))return;const d=await api.patch(`/api/retiradas/${id}/baixa-pdv`,{desfazer});if(!d?.ok){toast('Erro: '+(d?.erro||'sem permissão'));return}toast(desfazer?'↩ Baixa no PDV desfeita':'✅ Baixa no PDV registrada');await carregar()}
 function exportarCSV(){let a;if(view==='pessoas')a=base();else a=visiveis();const rows=[['Data','Mês origem','Funcionário','Produto','Qtd','Valor','Status','Data pagamento','PDV'],...ordenar(a).map(r=>[String(r.dt_retirada||'').slice(0,10),r.mes||'',r.funcionario_nome||'',nomeProduto(r),r.qtd||'',r.valor_total||0,pago(r)?'Pago':'Em aberto',String(r.dt_pagamento||'').slice(0,10),r.baixa_pdv?'Baixado':'Pendente'])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),u=URL.createObjectURL(blob),aEl=document.createElement('a');aEl.href=u;aEl.download=`retiradas-${view}-${$('mes').value}.csv`;aEl.click();URL.revokeObjectURL(u)}
-BB.modulo({nome:'retiradas-gestao',init,reload:carregar,eventos:['retiradas_atualizado']});
 </script>
+<script src="/js/retiradas-politica.js"></script>
+<script>BB.modulo({nome:'retiradas-gestao',init,reload:carregar,eventos:['retiradas_atualizado']});</script>
 </body>
 </html>
