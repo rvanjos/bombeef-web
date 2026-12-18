@@ -26,23 +26,36 @@ function retPoliticaFormulario(trocouModalidade){
 }
 const retPolEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const retPolStatus={aguardando:'Desconto aguardando proprietário',cobrar_etiqueta:'Desconto recusado · preço de etiqueta a cobrar',registrado:'Registrado pelo preço de etiqueta',aprovado:'Desconto aprovado',pago_etiqueta:'Quitado pelo preço de etiqueta'};
-let retPolLinhas=[],retPolReq=0;
+let retPolLinhas=[],retPolReq=0,retPolPendenciasVistas=new Set();
+function contextoRetPolitica(){
+  return window.retPoliticaContexto?.() || {
+    permissoes:permissoesRet,funcionarioProprioId,funcionarios,mes:mesAtual,
+    funcionario:document.getElementById('flt-func')?.value,
+    atualizar:async()=>{await carregarFuncionarios();await carregar();}
+  };
+}
 function retPolBtn(id,acao,titulo){
   return '<button type="button" class="btn btn-s" onclick="acaoRetPolitica('+Number(id)+',\''+acao+'\',this)">'+titulo+'</button>';
 }
 async function carregarRetPolitica(){
   const box=document.getElementById('ret-politica'),seq=++retPolReq;
+  if(!box)return;
+  const {permissoes:permissoesRet,funcionarioProprioId,funcionarios,mes,funcionario:filtro,gestao}=contextoRetPolitica();
+  if(gestao&&!permissoesRet.visualizarEquipe){box.hidden=true;return;}
+  box.hidden=false;
   const detalhesAberto=box.querySelector('#ret-politica-conferencia')?.open;
   const regrasAbertas=box.querySelector('#ret-politica-regras')?.open;
-  const d=await api.get('/api/retiradas/politica?mes='+encodeURIComponent(mesAtual));
+  const d=await api.get('/api/retiradas/politica?mes='+encodeURIComponent(mes)).catch(()=>({ok:false}));
   if(seq!==retPolReq)return;
   if(!d.ok){box.textContent=d.erro||'Não foi possível carregar a conferência.';return;}
   retPolLinhas=d.data||[];
-  const funcionario=Number(document.getElementById('flt-func').value);
+  const funcionario=Number(filtro);
   const visiveis=retPolLinhas.filter(p=>!funcionario||Number(p.funcionario_id)===funcionario);
   const pend=visiveis.filter(p=>['aguardando','cobrar_etiqueta'].includes(p.status)||(p.divergencia_em&&!p.resolvido_em)||(!permissoesRet.aprovarDesconto&&Number(funcionarioProprioId)===Number(p.funcionario_id)&&!p.ciencia_em)).length;
-  box.innerHTML='<details id="ret-politica-conferencia" class="ret-politica-painel" '+((detalhesAberto??pend>0)?'open':'')+'><summary>Conferência e aprovações'+(pend?' · '+pend+' para conferir':'')+'</summary>'+
-    '<p style="margin-top:8px">A gerente registra. O proprietário aprova o desconto. A ciência do funcionário não autoriza desconto em folha.</p>'+
+  const novasPendencias=visiveis.filter(p=>['aguardando','cobrar_etiqueta'].includes(p.status)).some(p=>!retPolPendenciasVistas.has(p.id));
+  retPolPendenciasVistas=new Set(visiveis.filter(p=>['aguardando','cobrar_etiqueta'].includes(p.status)).map(p=>p.id));
+  box.innerHTML='<details id="ret-politica-conferencia" class="ret-politica-painel" '+((novasPendencias||(detalhesAberto??pend>0))?'open':'')+'><summary>Conferência e aprovações'+(pend?' · '+pend+' para conferir':'')+'</summary>'+
+    '<p style="margin-top:8px">A gerente registra e o proprietário aprova o desconto. Os pedidos aguardando aprovação aparecem aqui; entram no saldo em aberto só depois de aprovados. Dar ciência não autoriza desconto em folha.</p>'+
     (visiveis.map(p=>{
       const proprio=Number(funcionarioProprioId)===Number(p.funcionario_id),div=p.divergencia_em&&!p.resolvido_em;
       const botoes=[];
@@ -92,7 +105,7 @@ async function acaoRetPolitica(id,acao,btn){
   try{
     const d=await api.post('/api/retiradas/politica/'+id+'/'+acao,dados);
     if(!d.ok){toast(d.erro||'Não foi possível concluir a ação.');return;}
-    toast('Ação registrada.');await carregarFuncionarios();await carregar();
+    toast('Ação registrada.');await contextoRetPolitica().atualizar();
   }finally{btn.disabled=false;}
 }
 async function carregarRestricoesRet(){
