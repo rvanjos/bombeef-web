@@ -89,3 +89,31 @@ test('retirada presencial usa o dia de São Paulo mesmo quando o servidor já es
   await registrar({canal:'whatsapp',dtRetirada:'2026-12-18',referencia:'Mensagem de autorização'});
   assert.deepEqual(gravacoes[1].slice(6,10),['2026-12-18','12/2026','whatsapp','Mensagem de autorização']);
 });
+
+test('Pix integral grava retirada e pagamento na mesma loja, sem mexer no saldo anterior',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-19T22:06:00Z')});
+  const writes=[];
+  const client={release(){},async query(sql,args){
+    if(sql.includes('FROM funcionarios'))return {rows:[{id:1,limite_retirada:100}]};
+    if(sql.includes('FROM produtos p'))return {rows:[{id:7,descricao:'Produto A',preco_custo:15.90,preco_venda:31.80}]};
+    if(sql.includes('SELECT COALESCE(SUM'))return {rows:[{total:120}]};
+    if(sql.startsWith('INSERT'))writes.push([sql,args]);
+    if(sql.includes('INSERT INTO retiradas_politica'))
+      return {rows:[{id:42,gerente_id:11,funcionario_id:1,itens:JSON.parse(args[11]),data_br:args[6]}]};
+    return {rows:[{id:sql.includes('INSERT INTO retiradas')?44:43}]};
+  }};
+  const db={connect:async()=>client};
+  const req={user:gerente,podeRetirada:key=>acesso(gerente,key)};
+  const body={funcionarioId:1,modalidade:'etiqueta',canal:'loja',dtRetirada:'2026-12-19',
+    horaRetirada:'19:06',itens:[{produtoId:7,qtd:1}],pixIntegral:true,formaPagamento:'pix'};
+  await assert.rejects(registrarComPolitica(db,req,{...body,valorPagoAgora:15.90}),{status:422});
+  await assert.rejects(registrarComPolitica(db,{...req,podeRetirada:()=>false},{...body,valorPagoAgora:31.80}),{status:403});
+  await assert.rejects(registrarComPolitica(db,req,{...body,modalidade:'beneficio',valorPagoAgora:15.90}),{status:400});
+  assert.equal(writes.length,0);
+  const result=await registrarComPolitica(db,req,{...body,valorPagoAgora:31.80});
+  assert.equal(result.valor_pago,31.80);
+  assert.equal(result.saldo_aberto,120);
+  assert.deepEqual(writes[1][1],[1,'2026-12-19',31.80,'pix','Pagamento no ato da retirada',11,1]);
+  assert.deepEqual(writes[2][1].slice(12,15),[1,0,'pago']);
+  assert.deepEqual(writes[3][1],[43,44,31.80,1]);
+});

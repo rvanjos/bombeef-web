@@ -274,6 +274,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         <div class="fg"><label for="r-hora">Hora real da retirada</label><input id="r-hora" type="time" required></div>
         <div class="fg"><label for="r-modalidade">Condição da compra</label><select id="r-modalidade" onchange="retPoliticaFormulario(true)">
           <option value="beneficio">Com benefício — aprovação do proprietário</option>
+          <option value="pix_avista">Pix à vista — preço de etiqueta</option>
           <option value="etiqueta">Preço de etiqueta</option>
           <option value="irregular">Retirada irregular — etiqueta à vista</option>
         </select></div>
@@ -324,9 +325,9 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         <div id="r-pagamento-campos" style="margin-top:10px">
           <div class="fg-row">
             <div class="fg"><label>Valor recebido agora (R$)</label><input id="r-pago-agora" type="number" min="0" step="0.01" value="0.00" oninput="previewRetirada()"></div>
-            <div class="fg"><label>Forma do pagamento imediato</label><select id="r-forma-agora"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Cartão débito</option><option value="credito">Cartão crédito</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></div>
+            <div class="fg" id="r-forma-agora-campo"><label>Forma do pagamento imediato</label><select id="r-forma-agora"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Cartão débito</option><option value="credito">Cartão crédito</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></div>
           </div>
-          <button type="button" class="btn btn-s" onclick="preencherMinimoRetirada()">Preencher pagamento do excedente</button>
+          <button type="button" class="btn btn-s" id="r-preencher-minimo" onclick="preencherMinimoRetirada()">Preencher pagamento do excedente</button>
         </div>
         <div style="font-size:11px;margin-top:8px">O limite considera todas as dívidas em aberto e é liberado conforme os pagamentos. Informe apenas o valor efetivamente recebido.</div>
       </div>
@@ -670,7 +671,9 @@ function usarAgoraRetirada(){
 function abrirModal(){
   if(!permissoesRet.lancarEquipe){toast('Somente a gerente registra retiradas.');return;}
   usarAgoraRetirada();
-  document.getElementById('r-modalidade').value='beneficio';
+  const condicao=document.getElementById('r-modalidade');
+  condicao.value='beneficio';
+  condicao.querySelector('[value=pix_avista]').disabled=!permissoesRet.pagamentos;
   document.getElementById('r-canal').value='loja';
   document.getElementById('r-referencia').value='';
 
@@ -811,6 +814,10 @@ async function atualizarLimite(){
 
 function previewRetirada(){
   const el=document.getElementById('r-pagamento-previa');
+  if(document.getElementById('r-modalidade')?.value==='pix_avista'){
+    el.textContent='Total para receber no Pix: '+fmt.brl(retTotalAtual)+'. O pagamento integral quita apenas esta retirada.';
+    return;
+  }
   if(!retLimiteAtual){el.textContent='Selecione o funcionário e aguarde a consulta do limite. Se não carregar, selecione novamente.';return;}
   const total=Math.round(retTotalAtual*100), disponivel=Math.round(Number(retLimiteAtual.saldo)*100);
   const minimo=Math.max(0,total-disponivel), pago=Math.round(Number(document.getElementById('r-pago-agora').value||0)*100);
@@ -985,30 +992,40 @@ async function salvar(){
   mostrarErroRetirada();
   if(!dt||!hora){mostrarErroRetirada('Informe a data e a hora reais da retirada.');return;}
   const itens = [];
-  document.querySelectorAll('[id^="ret-item-"]').forEach(row => {
-    const idx   = row.id.replace('ret-item-','');
-    const desc  = document.getElementById(`ret-desc-${idx}`)?.value?.trim()
-                || document.getElementById(`ret-busca-${idx}`)?.value?.trim();
-    const qtd   = parseFloat(document.getElementById(`ret-qtd-${idx}`)?.value)||0;
-    const preco = parseFloat(document.getElementById(`ret-preco-${idx}`)?.value)||0;
-    if (desc && qtd>0) itens.push({
-      produtoId: parseInt(document.getElementById(`ret-prodId-${idx}`)?.value)||null,
-      descricao: desc, qtd, precoUnitario: preco,
-      cod: document.getElementById(`ret-cod-${idx}`)?.value||''
-    });
-  });
+  for(const row of document.querySelectorAll('[id^="ret-item-"]')){
+    const idx = row.id.replace('ret-item-','');
+    const descricao = document.getElementById(`ret-desc-${idx}`)?.value?.trim()
+                   || document.getElementById(`ret-busca-${idx}`)?.value?.trim();
+    if(!descricao)continue;
+    const produtoId=Number(document.getElementById(`ret-prodId-${idx}`)?.value);
+    const qtd=Number(document.getElementById(`ret-qtd-${idx}`)?.value);
+    const precoUnitario=Number(document.getElementById(`ret-preco-${idx}`)?.value);
+    if(!Number.isSafeInteger(produtoId)||produtoId<=0){mostrarErroRetirada('Selecione na lista o produto: '+descricao+'.');return;}
+    if(!Number.isFinite(qtd)||qtd<=0||qtd>999999||Math.abs(qtd*1000-Math.round(qtd*1000))>1e-6){
+      mostrarErroRetirada('Confira a quantidade de '+descricao+'. Use até três casas decimais no peso (ex.: 1,922 kg).');return;
+    }
+    itens.push({produtoId,descricao,qtd,precoUnitario});
+  }
   if (!itens.length){ toast('Adicione ao menos um produto'); return; }
 
+  const modalidade=document.getElementById('r-modalidade').value;
+  const pixIntegral=modalidade==='pix_avista';
   const valorPagoAgora=Number(document.getElementById('r-pago-agora').value||0);
-  if(!Number.isFinite(valorPagoAgora)||valorPagoAgora<0){toast('Informe um pagamento válido.');return;}
+  if(!Number.isFinite(valorPagoAgora)||valorPagoAgora<0){mostrarErroRetirada('Informe um pagamento válido.');return;}
+  if(pixIntegral){
+    const total=itens.reduce((s,i)=>s+Math.round(i.qtd*i.precoUnitario*100),0);
+    if(!permissoesRet.pagamentos||!(total>0)||Math.round(valorPagoAgora*100)!==total){
+      mostrarErroRetirada('Informe o valor integral efetivamente recebido no Pix: '+fmt.brl(total/100)+'.');return;
+    }
+  }
   const botao=document.getElementById('btn-salvar');
   retSalvando=true; botao.disabled=true; botao.textContent='Salvando...';
   try {
     const d=await api.post('/api/retiradas',{
       funcionarioId:Number(funcId),itens,dtRetirada:dt,observacao:obs,
-      horaRetirada:hora,modalidade:document.getElementById('r-modalidade').value,
+      horaRetirada:hora,modalidade:pixIntegral?'etiqueta':modalidade,pixIntegral,
       canal:document.getElementById('r-canal').value,referencia:document.getElementById('r-referencia').value,
-      valorPagoAgora,formaPagamento:document.getElementById('r-forma-agora').value
+      valorPagoAgora,formaPagamento:pixIntegral?'pix':document.getElementById('r-forma-agora').value
     });
     if(!d.ok){
       mostrarErroRetirada(d.erro || 'Não foi possível registrar a retirada.');
@@ -1019,7 +1036,7 @@ async function salvar(){
     if(d.aviso) alert(d.aviso);
     retSalvando=false; fecharModal(); await carregarFuncionarios(); await carregar();
   } catch (_) { mostrarErroRetirada('Não foi possível confirmar. Confira o histórico antes de tentar novamente.'); }
-  finally { retSalvando=false; botao.disabled=false; botao.textContent=document.getElementById('r-modalidade').value==='beneficio'?'Registrar e enviar para aprovação':'Registrar retirada'; }
+  finally { retSalvando=false; botao.disabled=false; botao.textContent=modalidade==='beneficio'?'Registrar e enviar para aprovação':pixIntegral?'Registrar Pix recebido':'Registrar retirada'; }
 }
 
 // Estado do modal de pagamento
@@ -1307,7 +1324,7 @@ window.abrirRelatorio = async function abrirRelatorio(){
   });
 })();
 </script>
-<script src="/js/retiradas-politica.js"></script>
+<script src="/js/retiradas-politica.js?v=pix1"></script>
 <script src="/js/retiradas-termo.js?v=20261006-1200"></script>
 </body>
 </html>
