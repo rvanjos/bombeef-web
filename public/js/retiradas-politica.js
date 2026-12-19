@@ -10,14 +10,16 @@ function retPoliticaFormulario(trocouModalidade){
   else if(trocouModalidade&&canal.value==='irregular')canal.value='loja';
   else if(canal.value==='irregular')modalidade.value='irregular';
   else if(modalidade.value==='irregular')modalidade.value='etiqueta';
-  const beneficio=modalidade.value==='beneficio';
+  const beneficio=modalidade.value==='beneficio',pix=modalidade.value==='pix_avista';
   el('r-bloco-referencia').hidden=canal.value!=='whatsapp';
   el('r-pagamento-ato').hidden=beneficio;
-  if(beneficio)el('r-pago-agora').value='0.00';
+  el('r-forma-agora-campo').hidden=pix;
+  el('r-preencher-minimo').hidden=pix;
+  if(beneficio||trocouModalidade)el('r-pago-agora').value='0.00';
   el('r-regra-beneficio').textContent=beneficio
     ? 'Desconto sujeito à decisão do proprietário. Não receba antes da aprovação. Produtos especiais ou promocionais devem ser registrados separadamente pelo preço de etiqueta.'
-    : modalidade.value==='irregular'?'Informe a ocorrência. Se ainda não recebeu, deixe o valor recebido em zero para registrar a cobrança integral pendente.':'A cobrança usa o preço de venda cadastrado.';
-  el('btn-salvar').textContent=beneficio?'Registrar e enviar para aprovação':'Registrar retirada';
+    : pix?'Compra pelo preço de etiqueta. Confira o Pix na conta da loja antes de registrar o valor recebido.':modalidade.value==='irregular'?'Informe a ocorrência. Se ainda não recebeu, deixe o valor recebido em zero para registrar a cobrança integral pendente.':'A cobrança usa o preço de venda cadastrado.';
+  el('btn-salvar').textContent=beneficio?'Registrar e enviar para aprovação':pix?'Registrar Pix recebido':'Registrar retirada';
   document.querySelectorAll('#ret-itens input[id^=ret-preco-]:not([id^=ret-preco-m-])').forEach(c=>{
     c.value=c.dataset[beneficio?'custo':'etiqueta']||'';
     const mob=el(c.id.replace('ret-preco-','ret-preco-m-'));if(mob)mob.value=c.value;
