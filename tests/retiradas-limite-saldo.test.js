@@ -98,13 +98,14 @@ test('prévia informa mínimo e campo permite pagamento opcional',()=>{
 test('tela envia lote uma vez e mantém os itens quando o backend exige pagamento',async()=>{
   const src=fs.readFileSync('public/retiradas.html','utf8'),els={};
   const values={'r-func':'7','r-obs':'Teste','r-dt':'2026-10-23','r-hora':'10:00','r-modalidade':'etiqueta','r-canal':'loja','r-referencia':'','ret-desc-0':'Produto','ret-qtd-0':'1','ret-preco-0':'150','ret-prodId-0':'9','ret-cod-0':'X','r-pago-agora':'50','r-forma-agora':'pix'};
-  for(const [k,v] of Object.entries(values))els[k]={value:v};els['btn-salvar']={};els['r-pagamento-previa']={};
+  for(const [k,v] of Object.entries(values))els[k]={value:v};els['btn-salvar']={};els['r-pagamento-previa']={};els['r-erro']={};
   let confirmar,called=0,body,closed=false;
   const ctx={document:{getElementById:id=>els[id],querySelectorAll:()=>[{id:'ret-item-0'}]},retSalvando:false,permissoesRet:{lancarEquipe:true},
     api:{post:async(p,b)=>{called++;body=b;return new Promise(r=>confirmar=r)}},fmt:{brl:String},toast(){},
     fecharModal:()=>closed=true,carregarFuncionarios:async()=>{},carregar:async()=>{}};
+  vm.runInNewContext(src.slice(src.indexOf('function mostrarErroRetirada('),src.indexOf('function usarAgoraRetirada(')),ctx);
   vm.runInNewContext(src.slice(src.indexOf('async function salvar(){'),src.indexOf('// Estado do modal de pagamento')),ctx);
   const a=ctx.salvar();await ctx.salvar();assert.equal(called,1);assert.equal(body.itens.length,1);assert.equal(body.valorPagoAgora,50);
-  confirmar({ok:false,pagamento_minimo:60});await a;assert.equal(closed,false);assert.equal(ctx.retSalvando,false);assert.equal(els['btn-salvar'].disabled,false);assert.match(els['r-pagamento-previa'].textContent,/60/);
+  confirmar({ok:false,erro:'Confira o pagamento imediato.',pagamento_minimo:60});await a;assert.equal(els['r-erro'].textContent,'Confira o pagamento imediato.');assert.equal(els['r-erro'].hidden,false);assert.equal(closed,false);assert.equal(ctx.retSalvando,false);assert.equal(els['btn-salvar'].disabled,false);assert.match(els['r-pagamento-previa'].textContent,/60/);
   ctx.api.post=async()=>({ok:true,valor_pago:60});await ctx.salvar();assert.equal(closed,true);
 });
