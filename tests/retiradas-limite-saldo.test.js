@@ -108,4 +108,11 @@ test('tela envia lote uma vez e mantém os itens quando o backend exige pagament
   const a=ctx.salvar();await ctx.salvar();assert.equal(called,1);assert.equal(body.itens.length,1);assert.equal(body.valorPagoAgora,50);
   confirmar({ok:false,erro:'Confira o pagamento imediato.',pagamento_minimo:60});await a;assert.equal(els['r-erro'].textContent,'Confira o pagamento imediato.');assert.equal(els['r-erro'].hidden,false);assert.equal(closed,false);assert.equal(ctx.retSalvando,false);assert.equal(els['btn-salvar'].disabled,false);assert.match(els['r-pagamento-previa'].textContent,/60/);
   ctx.api.post=async()=>({ok:true,valor_pago:60});await ctx.salvar();assert.equal(closed,true);
+  els['r-modalidade'].value='pix_avista';els['r-pago-agora'].value='150';ctx.permissoesRet.pagamentos=true;
+  ctx.api.post=async(p,b)=>{called++;body=b;return {ok:true,valor_pago:150};};
+  els['ret-qtd-0'].value='1.9221';await ctx.salvar();assert.match(els['r-erro'].textContent,/três casas/);
+  els['ret-qtd-0'].value='1';els['r-pago-agora'].value='100';await ctx.salvar();assert.match(els['r-erro'].textContent,/valor integral/);
+  assert.equal(called,1);
+  els['r-pago-agora'].value='150';await ctx.salvar();assert.equal(called,2);
+  assert.equal(body.modalidade,'etiqueta');assert.equal(body.pixIntegral,true);assert.equal(body.formaPagamento,'pix');
 });
