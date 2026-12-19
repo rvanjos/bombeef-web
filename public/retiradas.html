@@ -265,8 +265,8 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
           </select>
         </div>
         <div class="fg">
-          <label>Data</label>
-          <input type="date" id="r-dt">
+          <label for="r-dt">Data real da retirada</label>
+          <input type="date" id="r-dt" required>
         </div>
       </div>
 
@@ -278,6 +278,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
           <option value="irregular">Retirada irregular — etiqueta à vista</option>
         </select></div>
       </div>
+      <div class="fg"><button type="button" class="btn btn-s" onclick="usarAgoraRetirada()">Usar data e hora de agora</button></div>
       <div class="fg"><label for="r-canal">Como a gerente autorizou</label><select id="r-canal" onchange="retPoliticaFormulario()">
         <option value="loja">Autorização presencial no momento da retirada</option>
         <option value="whatsapp">Autorização prévia e expressa pelo WhatsApp</option>
@@ -331,6 +332,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
       </div>
       <div class="fg"><label>Observação</label><textarea id="r-obs" rows="2" placeholder="Opcional — vale para todos os itens"></textarea></div>
     </div>
+    <p id="r-erro" role="alert" hidden style="margin:8px 16px;color:#991b1b;font-size:13px;overflow-wrap:anywhere"></p>
     <div class="modal-foot">
       <button class="btn btn-s" onclick="fecharModal()">Cancelar</button>
       <button class="btn btn-p" id="btn-salvar" onclick="salvar()">💾 Registrar Retirada</button>
@@ -379,7 +381,6 @@ async function init(){
   const hoje = new Date();
   mesAtual = `${String(hoje.getMonth()+1).padStart(2,'0')}/${hoje.getFullYear()}`;
   document.getElementById('flt-mes').value = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
-  document.getElementById('r-dt').value = hoje.toISOString().slice(0,10);
   document.getElementById('k-mes').textContent = mesAtual;
   montarColunas();
   await carregarFuncionarios();
@@ -655,11 +656,20 @@ async function confirmarPreco(id, qtd) {
 
 // ── Modal ──────────────────────────────────────────────────────────────────
 let retLimiteAtual=null, retLimiteCarga=0, retTotalAtual=0, retSalvando=false;
-function abrirModal(){
-  if(!permissoesRet.lancarEquipe){toast('Somente a gerente registra retiradas.');return;}
+function mostrarErroRetirada(mensagem=''){
+  const aviso=document.getElementById('r-erro');
+  aviso.textContent=mensagem;
+  aviso.hidden=!mensagem;
+}
+function usarAgoraRetirada(){
   const agora=retDataHoraLocal();
   document.getElementById('r-dt').value=agora.data;
   document.getElementById('r-hora').value=agora.hora;
+  mostrarErroRetirada();
+}
+function abrirModal(){
+  if(!permissoesRet.lancarEquipe){toast('Somente a gerente registra retiradas.');return;}
+  usarAgoraRetirada();
   document.getElementById('r-modalidade').value='beneficio';
   document.getElementById('r-canal').value='loja';
   document.getElementById('r-referencia').value='';
@@ -970,7 +980,10 @@ async function salvar(){
   const funcId = document.getElementById('r-func').value;
   if(!funcId){ toast('Selecione o funcionário'); return; }
   const obs = document.getElementById('r-obs').value;
-  const dt  = document.getElementById('r-dt').value;
+  const dt = document.getElementById('r-dt').value;
+  const hora = document.getElementById('r-hora').value;
+  mostrarErroRetirada();
+  if(!dt||!hora){mostrarErroRetirada('Informe a data e a hora reais da retirada.');return;}
   const itens = [];
   document.querySelectorAll('[id^="ret-item-"]').forEach(row => {
     const idx   = row.id.replace('ret-item-','');
@@ -993,19 +1006,19 @@ async function salvar(){
   try {
     const d=await api.post('/api/retiradas',{
       funcionarioId:Number(funcId),itens,dtRetirada:dt,observacao:obs,
-      horaRetirada:document.getElementById('r-hora').value,modalidade:document.getElementById('r-modalidade').value,
+      horaRetirada:hora,modalidade:document.getElementById('r-modalidade').value,
       canal:document.getElementById('r-canal').value,referencia:document.getElementById('r-referencia').value,
       valorPagoAgora,formaPagamento:document.getElementById('r-forma-agora').value
     });
     if(!d.ok){
-      toast(d.erro || 'Não foi possível registrar a retirada.');
+      mostrarErroRetirada(d.erro || 'Não foi possível registrar a retirada.');
       if(d.pagamento_minimo!==undefined) document.getElementById('r-pagamento-previa').textContent=`Pagamento imediato mínimo atualizado: ${fmt.brl(d.pagamento_minimo)}. Nenhum item foi gravado. Confira o valor recebido e confirme novamente.`;
       return;
     }
     toast(d.pendente_aprovacao ? 'Retirada registrada. Desconto aguardando aprovação do proprietário.' : d.pendente_etiqueta ? 'Ocorrência registrada. Recebimento à vista pendente.' : `✅ ${itens.length} item(s) registrado(s) · Pago agora: ${fmt.brl(d.valor_pago||0)}.`);
     if(d.aviso) alert(d.aviso);
     retSalvando=false; fecharModal(); await carregarFuncionarios(); await carregar();
-  } catch (_) { toast('Não foi possível confirmar. Confira o histórico antes de tentar novamente.'); }
+  } catch (_) { mostrarErroRetirada('Não foi possível confirmar. Confira o histórico antes de tentar novamente.'); }
   finally { retSalvando=false; botao.disabled=false; botao.textContent=document.getElementById('r-modalidade').value==='beneficio'?'Registrar e enviar para aprovação':'Registrar retirada'; }
 }
 
