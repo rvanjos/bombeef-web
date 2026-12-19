@@ -60,3 +60,32 @@ test('somente o proprietário corrige, com motivo, teto e registro dos valores a
   p.status='aprovado';
   await assert.rejects(decidirPolitica(db,{user:admin},81,'editar',{...body,versao:1}),{status:409});
 });
+
+test('retirada presencial usa o dia de São Paulo mesmo quando o servidor já está no dia seguinte em UTC',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-20T01:30:00Z')});
+  const gravacoes=[];
+  const client={release(){},async query(sql,args){
+    if(sql.includes('FROM funcionarios'))return {rows:[{id:1,vale_alimentacao:550}]};
+    if(sql.includes('FROM produtos p'))return {rows:[{id:7,descricao:'Produto A',preco_custo:15.90,preco_venda:31.80}]};
+    if(sql.includes('SUM(total_beneficio)'))return {rows:[{total:0}]};
+    if(sql.includes('INSERT INTO retiradas_politica')){
+      gravacoes.push(args);
+      return {rows:[{id:42}]};
+    }
+    return {rows:[]};
+  }};
+  const db={connect:async()=>client};
+  const body={funcionarioId:1,modalidade:'beneficio',canal:'loja',dtRetirada:'2026-12-19',
+    horaRetirada:'22:30',itens:[{produtoId:7,qtd:1}]};
+  const registrar=campos=>registrarComPolitica(db,{user:gerente},{...body,...campos});
+  assert.deepEqual(await registrar(),{pendente_aprovacao:true,politica_id:42});
+  assert.deepEqual(gravacoes[0].slice(0,3),[1,1,11]);
+  assert.deepEqual(gravacoes[0].slice(5,9),['2026-12-20T01:30:00.000Z','2026-12-19','12/2026','loja']);
+  await assert.rejects(registrar({dtRetirada:'2026-12-18'}),/mesmo dia/);
+  await assert.rejects(registrar({dtRetirada:'2026-12-20'}),/data e a hora reais/);
+  await assert.rejects(registrar({dtRetirada:''}),/data e a hora reais/);
+  await assert.rejects(registrar({canal:'whatsapp'}),/referência da mensagem/);
+  assert.equal(gravacoes.length,1);
+  await registrar({canal:'whatsapp',dtRetirada:'2026-12-18',referencia:'Mensagem de autorização'});
+  assert.deepEqual(gravacoes[1].slice(6,10),['2026-12-18','12/2026','whatsapp','Mensagem de autorização']);
+});
