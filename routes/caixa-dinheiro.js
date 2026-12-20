@@ -139,7 +139,8 @@ async function registrar(pool,u,b){
         centavos(valor,1);
         detalhes.destino=texto(b.destino,180);
         detalhes.motivo=texto(b.motivo,180);
-        if(!detalhes.destino||!detalhes.motivo)throw erro(400,'Informe a finalidade e o destino da saída.');
+        detalhes.retiradoPor=texto(b.retiradoPor,180);
+        if(!detalhes.destino||!detalhes.motivo||!detalhes.retiradoPor)throw erro(400,'Informe quem retirou o dinheiro, a finalidade e o destino.');
         if(valor>Number(s.saldo))throw erro(409,'Não há saldo suficiente no escritório.');
         detalhes.referencia=texto(b.referencia,120);
       }
