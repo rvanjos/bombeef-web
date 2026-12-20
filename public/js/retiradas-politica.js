@@ -20,9 +20,8 @@ function retPoliticaFormulario(trocouModalidade){
     ? 'Desconto sujeito à decisão do proprietário. Não receba antes da aprovação. Produtos especiais ou promocionais devem ser registrados separadamente pelo preço de etiqueta.'
     : pix?'Compra pelo preço de etiqueta. Confira o Pix na conta da loja antes de registrar o valor recebido.':modalidade.value==='irregular'?'Informe a ocorrência. Se ainda não recebeu, deixe o valor recebido em zero para registrar a cobrança integral pendente.':'A cobrança usa o preço de venda cadastrado.';
   el('btn-salvar').textContent=beneficio?'Registrar e enviar para aprovação':pix?'Registrar Pix recebido':'Registrar retirada';
-  document.querySelectorAll('#ret-itens input[id^=ret-preco-]:not([id^=ret-preco-m-])').forEach(c=>{
+  document.querySelectorAll('#ret-itens input[id^=ret-preco-]').forEach(c=>{
     c.value=c.dataset[beneficio?'custo':'etiqueta']||'';
-    const mob=el(c.id.replace('ret-preco-','ret-preco-m-'));if(mob)mob.value=c.value;
   });
   calcTotalRet();
 }

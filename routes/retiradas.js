@@ -136,12 +136,14 @@ module.exports = function (pool, app) {
     try{
       await pronto;
       req.podeRetirada=chave=>politica.acesso(req.user,chave);
+      const acessoEquipe=req.podeRetirada('retiradas_visualizar_equipe');
       if(!politica.dono(req.user)){
         const v=await funcionarioDoPonto(pool,req.user);
         req.funcionarioProprio=v.funcionario||null;
+        if(!acessoEquipe&&!req.funcionarioProprio)
+          return res.status(403).json({ok:false,erro:(v.erro||'Seu login não está vinculado ao cadastro desta loja.')+' Para lançar para a equipe, confira se está no login de administrador ou de gerente autorizado e na loja correta.'});
       }
-      if(!req.podeRetirada('retiradas_visualizar_equipe')){
-        if(!req.funcionarioProprio)return res.status(403).json({ok:false,erro:'Seu login precisa estar vinculado a um único cadastro de funcionário desta loja.'});
+      if(!acessoEquipe){
         req.funcionarioEscopo=req.funcionarioProprio;
       }
       next();

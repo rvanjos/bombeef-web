@@ -80,13 +80,27 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
 @media(min-width:701px){
   .ret-cards{display:none;}
 }
-/* Modal de retirada responsivo */
+/* Uma linha de produto por item, com os mesmos campos em todas as telas. */
+.ret-item-row{display:grid;grid-template-columns:minmax(0,1fr) 65px 100px 70px 28px;gap:6px;margin-bottom:8px;align-items:center}
+.ret-item-prod{min-width:0;position:relative}
+.ret-item-row input{width:100%;min-width:0}
+.ret-item-label{display:none}
 @media(max-width:700px){
-  .ret-itens-header{display:none !important;}
-  .modal{max-width:100% !important;margin:8px;}
-  .ret-item-row{grid-template-columns:1fr !important;gap:6px !important;}
-  .ret-item-row .ret-item-sub{display:grid;grid-template-columns:1fr 1fr 24px;gap:5px;}
+  .ret-itens-header{display:none!important}
+  #modal-ret{padding:8px}
+  #modal-ret>.modal{display:flex;flex-direction:column;min-width:0;margin:0;max-width:100%!important;max-height:calc(100dvh - 16px);overflow:hidden}
+  #modal-ret .modal-body{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px}
+  #modal-ret .modal-head,#modal-ret .modal-foot{flex:none;padding:10px 12px}
+  #modal-ret .modal-foot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+  #modal-ret button{min-height:44px;white-space:normal}
+  #modal-ret .fg-row{grid-template-columns:minmax(0,1fr);gap:0}
+  #modal-ret :is(input,select,textarea){min-width:0;max-width:100%;font-size:16px!important}
+  #modal-ret .ret-item-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
+  #modal-ret .ret-item-prod{grid-column:1/-1}
+  #modal-ret .ret-item-label{display:block;color:var(--muted);font-size:11px}
+  #modal-ret .ret-item-remove{justify-self:end;width:44px}
 }
+.retiradas-acesso-erro{padding:10px 12px;margin-bottom:10px;background:#fff0eb;color:#8b0000;border-radius:8px}
 /* Cards de retirada para mobile */
 .ret-card{background:var(--white);border:1px solid var(--border);border-radius:10px;padding:11px 13px;margin-bottom:8px;box-shadow:0 1px 6px rgba(0,0,0,.06);}
 .ret-card-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;}
@@ -133,6 +147,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
 <body>
 <div class="ph"><span style="font-size:20px">👥</span><h2>Retiradas de Funcionários</h2><div class="ph-sub" id="ph-sub">—</div></div>
 <div class="body">
+  <p id="ret-acesso-erro" class="retiradas-acesso-erro" role="alert" hidden></p>
   <div class="kpi-row">
     <div class="kc"><div class="kc-l">Total no mês</div><div class="kc-v" id="k-total">R$ 0,00</div><div class="kc-s" id="k-mes">—</div></div>
     <div class="kc o"><div class="kc-l">Pendente</div><div class="kc-v" id="k-pendente">R$ 0,00</div><div class="kc-s">aguardando pagamento</div></div>
@@ -369,10 +384,6 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
 const {api,fmt,toast} = BB;
 let retiradas=[], funcionarios=[], limites=[], mesAtual='';
 let permissoesRet={visualizarEquipe:false,lancarEquipe:false,pagamentos:false,pdv:false,editar:false}, funcionarioProprioId=null;
-const _token = sessionStorage.getItem('bb_token') || localStorage.getItem('bb_token') || '';
-let _perfil = '';
-try { _perfil = JSON.parse(atob((_token.split('.')[1]||'').replace(/-/g,'+').replace(/_/g,'/'))).perfil || ''; } catch(_) {}
-const isAdmin = _perfil === 'admin';
 const colunas = [['data','Data'],['funcionario','Funcionário'],['produto','Produto'],['qtd','Quantidade'],['preco','Preço unitário'],['total','Total'],['pgto','Pagamento'],['pdv','PDV'],['acoes','Ações']];
 
 let _initDone = false;
@@ -384,14 +395,22 @@ async function init(){
   document.getElementById('flt-mes').value = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
   document.getElementById('k-mes').textContent = mesAtual;
   montarColunas();
-  await carregarFuncionarios();
+  if(!await carregarFuncionarios())return;
   carregar();
   if (new URLSearchParams(location.search).get('acao') === 'nova') abrirModal();
 }
 
 async function carregarFuncionarios(){
   const d = await api.get(`/api/retiradas/limites?mes=${mesAtual}`);
-  if(!d.ok){document.getElementById('ph-sub').textContent=d.erro||'Não foi possível consultar retiradas.';return;}
+  const aviso=document.getElementById('ret-acesso-erro');
+  if(!d.ok){
+    aviso.textContent=d.erro||'Não foi possível consultar retiradas.';
+    aviso.hidden=false;
+    document.getElementById('btn-nova-retirada').hidden=true;
+    permissoesRet.lancarEquipe=false;
+    return false;
+  }
+  aviso.hidden=true;
   permissoesRet=d.permissoes||permissoesRet;
   for(const [id,p] of [['btn-nova-retirada','lancarEquipe'],['btn-pagamento-lote','pagamentos'],['btn-rel-retirada','pagamentos'],['btn-pdv-equipe','pdv']])
     document.getElementById(id).hidden=!permissoesRet[p];
@@ -417,9 +436,10 @@ async function carregarFuncionarios(){
     document.getElementById('flt-func').style.display='';
   }
   const selRet=document.getElementById('r-func');
-  if(!permissoesRet.lancarEquipe && !isAdmin){ selRet.value=funcionarioProprioId||''; selRet.disabled=true; }
+  if(!permissoesRet.lancarEquipe){ selRet.value=funcionarioProprioId||''; selRet.disabled=true; }
   else selRet.disabled=false;
   carregarLimites();
+  return true;
 }
 
 async function carregarLimites(){
@@ -842,48 +862,24 @@ function addItemRet() {
   const div = document.createElement('div');
   div.id = `ret-item-${idx}`;
   div.className = 'ret-item-row';
-  div.style.cssText = 'display:grid;grid-template-columns:1fr 65px 100px 70px 24px;gap:5px;margin-bottom:5px;position:relative;align-items:center';
   div.innerHTML = `
-    <div style="position:relative">
-      <input id="ret-busca-${idx}" placeholder="🔍 Código ou nome do produto..." autocomplete="off"
+    <div class="ret-item-prod">
+      <input id="ret-busca-${idx}" aria-label="Produto" placeholder="Código ou nome do produto..." autocomplete="off"
         oninput="buscarProdRet(${idx})" onkeydown="navSugRet(event,${idx})"
         style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:7px;font-size:13px;box-sizing:border-box">
       <div id="ret-ac-${idx}" style="display:none;position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid var(--border);border-radius:0 0 8px 8px;box-shadow:0 4px 20px rgba(0,0,0,.15);z-index:300;max-height:220px;overflow-y:auto"></div>
       <input type="hidden" id="ret-prodId-${idx}">
       <input type="hidden" id="ret-cod-${idx}">
       <input type="hidden" id="ret-desc-${idx}">
-      <!-- Linha secundária mobile: qtd + preco + total + remover -->
-      <div class="ret-item-sub" style="display:none;margin-top:5px;grid-template-columns:1fr 1fr auto;gap:5px;align-items:center">
-        <input id="ret-qtd-m-${idx}" type="number" step="0.001" min="0.001" value="1"
-          oninput="syncRetMobile(${idx},'qtd')"
-          placeholder="Qtd" style="padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;text-align:center">
-        <input id="ret-preco-m-${idx}" readonly type="number" step="0.0001" min="0" placeholder="R$ custo"
-          oninput="syncRetMobile(${idx},'preco')"
-          style="padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;text-align:right;font-family:monospace">
-        <button onclick="removerItemRet(${idx})" style="background:#fee2e2;border:none;cursor:pointer;color:#dc2626;font-size:16px;border-radius:6px;padding:6px 8px;line-height:1">×</button>
-      </div>
-      <div id="ret-total-m-${idx}" style="display:none;font-size:12px;font-weight:700;color:var(--purple);font-family:monospace;text-align:right;margin-top:3px"></div>
     </div>
-    <!-- Desktop: campos inline -->
-    <input id="ret-qtd-${idx}" type="number" step="0.001" min="0.001" value="1"
-      oninput="calcTotalRet()"
-      style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center">
-    <input id="ret-preco-${idx}" readonly type="number" step="0.0001" min="0" placeholder="0,00"
-      oninput="calcTotalRet()"
-      style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right;font-family:monospace">
-    <span id="ret-total-${idx}" style="display:flex;align-items:center;justify-content:flex-end;font-size:12px;font-weight:600;font-family:monospace;color:var(--purple)">—</span>
-    <button onclick="removerItemRet(${idx})" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:18px;line-height:1;padding:0 2px">×</button>`;
-
-  // Ativa layout mobile quando produto é selecionado
-  window[`_retShowMobile${idx}`] = function() {
-    const isMobile = window.innerWidth <= 700;
-    const subEl = div.querySelector('.ret-item-sub');
-    const totEl = document.getElementById(`ret-total-m-${idx}`);
-    if (isMobile && subEl) { subEl.style.display='grid'; }
-    if (isMobile && totEl) { totEl.style.display=''; }
-  };
+    <label><span class="ret-item-label">Quantidade</span><input id="ret-qtd-${idx}" aria-label="Quantidade" type="number" step="0.001" min="0.001" value="1"
+      oninput="calcTotalRet()" style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center"></label>
+    <label><span class="ret-item-label">Preço unitário</span><input id="ret-preco-${idx}" aria-label="Preço unitário" readonly type="number" step="0.0001" min="0" placeholder="0,00"
+      style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right;font-family:monospace"></label>
+    <span id="ret-total-${idx}" style="font-weight:600;color:var(--purple);font-variant-numeric:tabular-nums">—</span>
+    <button type="button" class="ret-item-remove" aria-label="Remover produto" onclick="removerItemRet(${idx})" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:18px">×</button>`;
   document.getElementById('ret-itens').appendChild(div);
-  document.getElementById(`ret-busca-${idx}`).focus();
+  if(!matchMedia('(max-width:700px)').matches)document.getElementById(`ret-busca-${idx}`).focus();
 }
 
 function removerItemRet(idx) {
@@ -928,38 +924,10 @@ function selecionarProdRet(idx, p) {
   document.getElementById(`ret-cod-${idx}`).value      = p.codigo||'';
   document.getElementById(`ret-desc-${idx}`).value     = p.descricao||'';
   document.getElementById(`ret-preco-${idx}`).value    = custo;
-  // Sync campos mobile
-  const mPreco = document.getElementById(`ret-preco-m-${idx}`);
-  if (mPreco) mPreco.value = custo;
   const ac = document.getElementById(`ret-ac-${idx}`);
   if(ac) ac.style.display='none';
-  // Mostrar sub-linha no mobile
-  window[`_retShowMobile${idx}`]?.();
   calcTotalRet();
-  // Foca na quantidade (mobile ou desktop)
-  const qtdEl = window.innerWidth <= 700
-    ? document.getElementById(`ret-qtd-m-${idx}`)
-    : document.getElementById(`ret-qtd-${idx}`);
-  qtdEl?.focus();
-}
-
-function syncRetMobile(idx, campo) {
-  // Sincroniza campos mobile → desktop para o salvar funcionar
-  if (campo === 'qtd') {
-    const v = document.getElementById(`ret-qtd-m-${idx}`)?.value;
-    const el = document.getElementById(`ret-qtd-${idx}`);
-    if(el) el.value = v;
-  } else {
-    const v = document.getElementById(`ret-preco-m-${idx}`)?.value;
-    const el = document.getElementById(`ret-preco-${idx}`);
-    if(el) el.value = v;
-  }
-  calcTotalRet();
-  // Atualiza total mobile
-  const qtd   = parseFloat(document.getElementById(`ret-qtd-${idx}`)?.value)||0;
-  const preco = parseFloat(document.getElementById(`ret-preco-${idx}`)?.value)||0;
-  const totEl = document.getElementById(`ret-total-m-${idx}`);
-  if(totEl && qtd>0 && preco>0) totEl.textContent = fmt.brl(qtd*preco);
+  if(!matchMedia('(max-width:700px)').matches)document.getElementById(`ret-qtd-${idx}`)?.focus();
 }
 
 function navSugRet(e, idx) {
@@ -1324,7 +1292,7 @@ window.abrirRelatorio = async function abrirRelatorio(){
   });
 })();
 </script>
-<script src="/js/retiradas-politica.js?v=retiradas-admin"></script>
+<script src="/js/retiradas-politica.js?v=retiradas-mobile"></script>
 <script src="/js/retiradas-termo.js?v=20261006-1200"></script>
 </body>
 </html>
