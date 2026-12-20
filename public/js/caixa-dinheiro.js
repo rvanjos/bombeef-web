@@ -23,6 +23,7 @@
     if(f.troco!==undefined)par(e,'Troco reservado: '+dinheiro(f.troco));
     if(f.notas)par(e,'Notas altas contadas: '+f.notas);
     if(f.destino||f.motivo||f.referencia)par(e,[f.motivo,f.destino,f.referencia].filter(Boolean).join(' · '));
+    if(f.retiradoPor)par(e,'Retirado por: '+f.retiradoPor);
     if(f.observacao)par(e,f.observacao,'muted');
   }
   async function carregar(dia=$('dia').value){
@@ -131,6 +132,7 @@
       campo('motivo','Motivo',{tipo:'lista',opcoes:['Limite atingido','Notas altas','Outro']});
     }
     if(tipo==='saida_escritorio'){
+      campo('retiradoPor','Quem retirou o dinheiro',{tipo:'texto'});
       campo('motivo','Finalidade (ex.: depósito, troco ou despesa)',{tipo:'texto'});
       campo('destino','Destino (ex.: banco, caixa ou fornecedor)',{tipo:'texto'});
       campo('referencia','Referência ou comprovante (opcional)',{tipo:'texto',opcional:true});
