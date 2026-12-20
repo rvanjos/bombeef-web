@@ -1,0 +1,175 @@
+'use strict';
+(() => {
+  const $=id=>document.getElementById(id);
+  const api=window.BB.api,url='/api/caixa-dinheiro';
+  const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+  const dinheiro=v=>brl.format(Number(v)/100);
+  const hora=v=>new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
+  const data=v=>v.split('-').reverse().join('/');
+  const nomes={abertura:'Abertura',contagem:'Contagem',sangria:'Sangria',recebimento:'Recebimento no escritório',
+    fechamento:'Fechamento',inicio_escritorio:'Saldo inicial do escritório',saida_escritorio:'Saída do escritório',
+    conferencia_escritorio:'Conferência do escritório',config:'Limites da loja'};
+  let estado,sequencia=0,acao,origem,enviando=false,tentativa;
+  const criar=(tag,texto,classe)=>{const e=document.createElement(tag);e.textContent=texto;if(classe)e.className=classe;return e;};
+  const par=(pai,texto,classe)=>pai.append(criar('p',texto,classe));
+  function botao(pai,rotulo,fn,classe){
+    const b=criar('button',rotulo,classe);b.type='button';b.addEventListener('click',fn);pai.append(b);
+  }
+  function escrever(e,d){
+    const f=d.detalhes||{};
+    par(e,(nomes[d.tipo]||d.tipo)+' · '+dinheiro(d.valor),'');
+    par(e,d.nome+' · '+hora(d.criado_em)+(d.origem_id?' · Sangria #'+d.origem_id:''),'muted');
+    if(f.esperado!==undefined)par(e,'Esperado: '+dinheiro(f.esperado)+' · Diferença: '+dinheiro(f.diferenca),f.diferenca?'alerta':'ok');
+    if(f.troco!==undefined)par(e,'Troco reservado: '+dinheiro(f.troco));
+    if(f.notas)par(e,'Notas altas contadas: '+f.notas);
+    if(f.destino||f.motivo||f.referencia)par(e,[f.motivo,f.destino,f.referencia].filter(Boolean).join(' · '));
+    if(f.retiradoPor)par(e,'Retirado por: '+f.retiradoPor);
+    if(f.observacao)par(e,f.observacao,'muted');
+  }
+  async function carregar(dia=$('dia').value){
+    const vez=++sequencia;
+    $('status').textContent='Carregando…';$('conteudo').hidden=true;
+    try{
+      const resposta=await api.get(url+(dia?'?dia='+encodeURIComponent(dia):''));
+      if(vez!==sequencia)return;
+      if(!resposta.ok)throw Error(resposta.erro||'Falha ao consultar o caixa.');
+      estado=resposta.data;$('dia').value=estado.dia;$('dia').max=estado.hoje;
+      render();$('status').textContent='';$('conteudo').hidden=false;
+    }catch(e){if(vez===sequencia)$('status').textContent=e.message||'Não foi possível carregar.';}
+  }
+  function render(){
+    for(const id of ['pendencias','caixa-resumo','caixa-acoes','escritorio-resumo','escritorio-acoes','sangrias','historico'])$(id).replaceChildren();
+    const {eventos,sangrias,abertos,config}=estado;
+    const atual=estado.hoje===estado.dia,abertura=eventos.find(e=>e.tipo==='abertura'),fechamento=eventos.find(e=>e.tipo==='fechamento');
+    const contagem=eventos.find(e=>['contagem','fechamento','abertura'].includes(e.tipo));
+    const depois=contagem?eventos.filter(e=>e.tipo==='sangria'&&e.id>contagem.id):[];
+    const pendentes=sangrias.filter(s=>s.recebido===null);
+    const divergentes=sangrias.filter(s=>s.recebido!==null&&s.recebido!==s.valor);
+    if(pendentes.length)par($('pendencias'),pendentes.length+' sangria(s) aguardando conferência · '+dinheiro(pendentes.reduce((s,e)=>s+e.valor,0))+' em trânsito.','alerta');
+    if(divergentes.length)par($('pendencias'),divergentes.length+' sangria(s) desta data com diferença de recebimento.','alerta');
+    if(abertos.length){
+      par($('pendencias'),'Falta fechamento em '+abertos.length+' dia(s). Selecione a data para concluir.','alerta');
+      const div=criar('div','','acoes');$('pendencias').append(div);
+      for(const ab of abertos.slice(0,7))botao(div,data(ab.dia),()=>carregar(ab.dia));
+    }
+    const resumo=$('caixa-resumo');
+    par(resumo,fechamento?'Caixa fechado':abertura?'Caixa aberto':'Sem abertura para esta data',fechamento?'ok':'');
+    if(abertura)par(resumo,'Troco inicial: '+dinheiro(abertura.valor));
+    if(config)par(resumo,'Limite: '+dinheiro(config.valor)+' · Notas altas a partir de '+dinheiro(config.detalhes.notaMinima),'muted');
+    else par(resumo,'A gerência precisa configurar o limite de dinheiro e o valor das notas altas.','muted');
+    if(contagem&&contagem.tipo!=='abertura')escrever(resumo,contagem);
+    if(config&&contagem&&!fechamento){
+      const estimado=contagem.valor-depois.reduce((s,e)=>s+e.valor,0);
+      if(estimado>=config.valor)par(resumo,'Limite atingido na última conferência, descontadas as sangrias posteriores. Registre a sangria.','alerta');
+      if(contagem.detalhes.notas>0&&!depois.length)par(resumo,'Foram informadas notas altas. Separe as notas e registre a sangria.','alerta');
+    }
+    const add=(pai,rotulo,tipo)=>botao($(pai),rotulo,()=>abrir(tipo),'principal');
+    if(!abertura&&atual)add('caixa-acoes','Abrir com troco','abertura');
+    if(abertura&&!fechamento){
+      if(atual){add('caixa-acoes','Conferir dinheiro','contagem');add('caixa-acoes','Registrar sangria','sangria');}
+      add('caixa-acoes','Fechar caixa','fechamento');
+    }
+    $('escritorio').hidden=!estado.escritorio;
+    if(estado.escritorio){
+      const iniciado=Number(estado.saldo.inicializado)>0;
+      par($('escritorio-resumo'),iniciado?'Saldo atual registrado: '+dinheiro(estado.saldo.saldo):'Informe o dinheiro que já existe no escritório para começar.');
+      if(atual){
+        if(!iniciado)add('escritorio-acoes','Registrar saldo inicial','inicio_escritorio');
+        if(iniciado){add('escritorio-acoes','Registrar saída','saida_escritorio');add('escritorio-acoes','Conferir escritório','conferencia_escritorio');}
+        botao($('escritorio-acoes'),config?'Alterar limites':'Configurar limites',()=>abrir('config'));
+      }
+    }
+    for(const s of sangrias){
+      const item=criar('article','','linha-registro');$('sangrias').append(item);
+      const estadoS=s.recebido===null?'Aguardando entrada':s.recebido===s.valor?'Conciliada':'Valor divergente';
+      par(item,'#'+s.id+' · '+dinheiro(s.valor)+' · '+estadoS,s.recebido===s.valor?'ok':'');
+      par(item,s.nome+' · '+hora(s.criado_em)+' · PDV: '+s.detalhes.referencia+' · '+s.detalhes.motivo,'muted');
+      if(s.detalhes.observacao)par(item,s.detalhes.observacao,'muted');
+      if(s.recebido===null&&estado.escritorio&&Number(estado.saldo.inicializado)>0)
+        botao(item,'Conferir chegada no escritório',()=>abrir('recebimento',s));
+      if(s.recebido!==null){
+        par(item,'Contado: '+dinheiro(s.recebido)+' · '+s.recebido_por+' · '+hora(s.recebido_em),'muted');
+        if(s.recebido!==s.valor){par(item,'Diferença: '+dinheiro(s.recebido-s.valor),'alerta');par(item,s.conferido?.observacao||'');}
+      }
+    }
+    if(!sangrias.length)par($('sangrias'),'Nenhuma sangria para conferir.');
+    for(const d of eventos){
+      const item=criar('article','','linha-registro');$('historico').append(item);escrever(item,d);
+    }
+    if(!eventos.length)par($('historico'),'Sem registros nesta data.');
+  }
+  function campo(nome,rotulo,{tipo='moeda',opcoes=[],opcional=false,valor=''}={}){
+    const label=criar('label',rotulo,'campo');
+    const el=document.createElement(tipo==='lista'?'select':'input');el.name=nome;el.required=!opcional;
+    if(tipo==='lista'){
+      el.append(new Option('Selecione',''));
+      for(const op of opcoes)el.append(new Option(op,op));
+    }else{
+      el.type=tipo==='numero'?'number':'text';el.maxLength=tipo==='moeda'?18:400;
+      if(tipo==='moeda'){el.inputMode='decimal';el.placeholder='0,00';}
+      if(tipo==='numero'){el.min=0;el.max=10000;el.step=1;}
+    }
+    el.value=valor;label.append(el);$('campos').append(label);
+  }
+  function abrir(tipo,s=null){
+    acao=tipo;origem=s;tentativa=null;$('campos').replaceChildren();$('erro-form').hidden=true;
+    $('titulo-modal').textContent=nomes[tipo];
+    $('ajuda').textContent=tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
+      ['contagem','fechamento'].includes(tipo)?'Informe os valores acumulados do dia no PDV. As sangrias registradas aqui serão subtraídas pelo sistema.':'';
+    const rotulos={abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
+      fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
+      inicio_escritorio:'Dinheiro já existente no escritório (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
+    campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
+    if(tipo==='config')campo('notaMinima','Considerar nota alta a partir de (R$)',{valor:estado.config?(estado.config.detalhes.notaMinima/100).toFixed(2).replace('.',','):'100,00'});
+    if(['contagem','fechamento'].includes(tipo)){
+      campo('liquido','Movimento líquido em dinheiro do PDV, sem sangrias (R$)');
+      par($('campos'),'Vendas em dinheiro + suprimentos − devoluções e outras saídas, sem incluir troco inicial nem as sangrias que você registrou aqui.','muted');
+      campo('notas',estado.config?'Quantidade de notas de '+dinheiro(estado.config.detalhes.notaMinima)+' ou mais':'Quantidade de notas altas encontradas',{tipo:'numero'});
+    }
+    if(tipo==='fechamento')campo('troco','Troco que ficará no caixa para a próxima abertura (R$)');
+    if(tipo==='sangria'){
+      campo('referencia','Referência da sangria no PDV (número ou caixa + horário)',{tipo:'texto'});
+      campo('motivo','Motivo',{tipo:'lista',opcoes:['Limite atingido','Notas altas','Outro']});
+    }
+    if(tipo==='saida_escritorio'){
+      campo('retiradoPor','Quem retirou o dinheiro',{tipo:'texto'});
+      campo('motivo','Finalidade (ex.: depósito, troco ou despesa)',{tipo:'texto'});
+      campo('destino','Destino (ex.: banco, caixa ou fornecedor)',{tipo:'texto'});
+      campo('referencia','Referência ou comprovante (opcional)',{tipo:'texto',opcional:true});
+    }
+    if(tipo!=='config')campo('observacao','Observação (obrigatória se houver diferença)',{tipo:'texto',opcional:true});
+    $('modal').showModal();
+  }
+  function parse(v){
+    const texto=String(v||'').trim().replace(/\s/g,'');
+    const num=/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(texto)?texto.replace(/\./g,'').replace(',','.') : texto.replace(',','.');
+    if(!/^-?\d+(\.\d{1,2})?$/.test(num))throw Error('Informe valores em reais, como 150,00.');
+    return Math.round(Number(num)*100);
+  }
+  $('formulario').addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(enviando)return;
+    const erro=$('erro-form');erro.hidden=true;
+    try{
+      const campos=Object.fromEntries(new FormData(event.currentTarget));
+      for(const k of ['valor','troco','liquido','notaMinima'])if(k in campos)campos[k]=parse(campos[k]);
+      if('notas' in campos)campos.notas=Number(campos.notas);
+      const payload={...campos,tipo:acao,dia:acao==='recebimento'?estado.hoje:estado.dia,origem:origem?.id};
+      const chaveDados=JSON.stringify(payload);
+      if(tentativa&&tentativa.dados!==chaveDados)
+        throw Error('O registro anterior pode ter sido recebido. Reenvie os mesmos dados ou atualize e confira o histórico antes de mudar.');
+      if(!tentativa)tentativa={dados:chaveDados,chave:crypto.randomUUID()};
+      enviando=true;$('salvar').disabled=true;$('cancelar').disabled=true;
+      const res=await api.post(url,{...payload,chave:tentativa.chave});
+      if(!res.ok){if(res.validacao)tentativa=null;throw Error(res.erro||'Não foi possível confirmar o registro.');}
+      $('modal').close();await carregar();
+      if(!$('conteudo').hidden)$('status').textContent='Registro salvo.';
+    }catch(e){erro.textContent=e.message||'Confira o histórico antes de tentar novamente.';erro.hidden=false;}
+    finally{enviando=false;$('salvar').disabled=false;$('cancelar').disabled=false;}
+  });
+  $('cancelar').onclick=()=>$('modal').close();
+  $('modal').addEventListener('cancel',e=>{if(enviando)e.preventDefault();});
+  $('atualizar').onclick=()=>carregar();
+  $('dia').onchange=()=>carregar();
+  window.BB.modulo({nome:'caixa-dinheiro',init:()=>carregar(),reload:()=>carregar()});
+})();

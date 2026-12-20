@@ -1,0 +1,50 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict');
+const {registrar}=require('../routes/caixa-dinheiro');
+const dia=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+const operador={id:10,lojaId:1,perfil:'caixa'},gerente={id:20,lojaId:1,perfil:'gerente_operacional'};
+function fixture(){
+  const eventos=[];
+  const client={release(){},async query(q,p){
+    if(/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
+    const loja=eventos.filter(e=>e.loja_id===p[0]);
+    if(q.includes('chave=$2'))return {rows:loja.filter(e=>e.chave===p[1])};
+    if(q.includes("tipo IN ('abertura','sangria','fechamento')"))return {rows:loja.filter(e=>e.dia===p[1])};
+    if(q.includes("lower(detalhes->>'referencia')"))return {rows:loja.filter(e=>e.dia===p[1]&&e.detalhes.referencia===p[2])};
+    if(q.includes("AS inicializado"))return {rows:[{inicializado:loja.filter(e=>e.tipo==='inicio_escritorio').length,
+      saldo:loja.reduce((s,e)=>s+(['inicio_escritorio','recebimento'].includes(e.tipo)?e.valor:e.tipo==='saida_escritorio'?-e.valor:0),0)}]};
+    if(q.includes('s.id=$2'))return {rows:loja.filter(e=>e.tipo==='sangria'&&e.id===p[1]).map(e=>({...e,recebido:loja.find(x=>x.origem===e.id)?.id}))};
+    if(q.includes('INSERT INTO caixa_dinheiro')){
+      const e={id:eventos.length+1,loja_id:p[0],dia:p[1],tipo:p[2],valor:p[3],usuario_id:p[4],origem:p[5],chave:p[6],detalhes:JSON.parse(p[7])};
+      eventos.push(e);return {rows:[e]};
+    }
+    throw Error(q);
+  }};
+  const pool={connect:async()=>client};
+  return {eventos,lan: (u,tipo,valor,extra={})=>registrar(pool,u,{dia,tipo,valor,chave:require('node:crypto').randomUUID(),...extra})};
+}
+test('sangria, recebimento com diferença, depósito e fechamento são eventos distintos por loja',async()=>{
+  const {lan,eventos}=fixture();
+  await a.rejects(lan(operador,'sangria',100,{referencia:'PDV 14'}),{status:409});
+  await lan(operador,'abertura',10000);
+  await a.rejects(lan(operador,'abertura',10000),{status:409});
+  const s=await lan(operador,'sangria',30000,{referencia:'PDV 14',motivo:'Limite atingido'});
+  await a.rejects(lan(operador,'sangria',30000,{referencia:'PDV 14',motivo:'Limite atingido'}),{status:409});
+  await a.rejects(lan(operador,'recebimento',30000,{origem:s.id}),{status:403});
+  await lan(gerente,'inicio_escritorio',0);
+  await lan({...gerente,lojaId:2},'inicio_escritorio',0);
+  await a.rejects(lan({...gerente,lojaId:2},'recebimento',30000,{origem:s.id}),{status:404});
+  await a.rejects(lan(gerente,'recebimento',29500,{origem:s.id}),{status:400});
+  const chave='aabbccdd-1234-4567-8888-aabbccddeeff';
+  const r=await lan(gerente,'recebimento',29500,{origem:s.id,observacao:'Diferença contada',chave});
+  a.deepEqual(await lan(gerente,'recebimento',29500,{origem:s.id,chave}),{id:r.id,repetido:true});
+  await a.rejects(lan(gerente,'recebimento',30000,{origem:s.id}),{status:409});
+  a.equal(r.detalhes.diferenca,-500);
+  await a.rejects(lan(gerente,'saida_escritorio',30000,{destino:'Banco',motivo:'Depósito',retiradoPor:'Responsável pelo depósito'}),{status:409});
+  const dep=await lan(gerente,'saida_escritorio',25000,{destino:'Banco',motivo:'Depósito',retiradoPor:'Responsável pelo depósito'});
+  a.equal(dep.usuario_id,20);a.equal(dep.detalhes.retiradoPor,'Responsável pelo depósito');
+  const f=await lan(operador,'fechamento',12000,{liquido:32000,notas:0,troco:12000});
+  a.equal(f.detalhes.esperado,12000);a.equal(f.detalhes.diferenca,0);
+  await a.rejects(lan(operador,'sangria',1,{referencia:'PDV 15',motivo:'Outro'}),{status:409});
+  a.equal(eventos.filter(e=>e.tipo==='recebimento').length,1);
+});
