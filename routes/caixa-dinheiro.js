@@ -23,12 +23,13 @@ function centavos(v,min=0){
 function texto(v,max=400){return typeof v==='string'?v.trim().slice(0,max):'';}
 const escritorio=u=>['admin','gerente_operacional'].includes(u.perfil);
 const tiposEscritorio=['inicio_escritorio','recebimento','saida_escritorio','conferencia_escritorio','config'];
-const tiposCaixa=['abertura','contagem','sangria','fechamento'];
+const tiposCaixa=['abertura','ajuste_troco','contagem','sangria','fechamento'];
+const retroativo=(u,dia,atual)=>u.perfil==='admin'&&atual.startsWith('2026-12-')&&dia.startsWith('2026-12-')&&dia<atual;
 
 const schema=`
 CREATE TABLE IF NOT EXISTS caixa_dinheiro_eventos (
  id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL,
- tipo TEXT NOT NULL CHECK (tipo IN ('abertura','contagem','sangria','recebimento','fechamento','inicio_escritorio','saida_escritorio','conferencia_escritorio','config')),
+ tipo TEXT NOT NULL,
  valor INTEGER NOT NULL CHECK(valor>=0), usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
  origem_id INTEGER, chave UUID NOT NULL, detalhes JSONB NOT NULL DEFAULT '{}', criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
  UNIQUE(loja_id,id), UNIQUE(loja_id,chave),
@@ -41,6 +42,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS caixa_dinheiro_inicio ON caixa_dinheiro_evento
 ALTER TABLE caixa_dinheiro_eventos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE caixa_dinheiro_eventos FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='caixa_dinheiro_eventos'::regclass AND conname='caixa_dinheiro_eventos_tipo_v2') THEN
+   ALTER TABLE caixa_dinheiro_eventos ADD CONSTRAINT caixa_dinheiro_eventos_tipo_v2
+     CHECK (tipo IN ('abertura','ajuste_troco','contagem','sangria','recebimento','fechamento','inicio_escritorio','saida_escritorio','conferencia_escritorio','config'));
+   ALTER TABLE caixa_dinheiro_eventos DROP CONSTRAINT IF EXISTS caixa_dinheiro_eventos_tipo_check;
+ END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='caixa_dinheiro_eventos' AND policyname='caixa_dinheiro_loja') THEN
  CREATE POLICY caixa_dinheiro_loja ON caixa_dinheiro_eventos
  USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int)
@@ -69,7 +75,7 @@ async function consultar(c,u,dia){
     ORDER BY a.dia DESC`,[id,hoje()]);
   const {rows:[cfg]}=await c.query("SELECT valor,detalhes FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo='config' ORDER BY id DESC LIMIT 1",[id]);
   const {rows:[saldo]}=pode?await c.query(saldoSQL,[id]):{rows:[]};
-  return {dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null};
+  return {dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
 }
 async function registrar(pool,u,b){
   const tipo=b.tipo,id=u.lojaId,chave=b.chave;
@@ -78,7 +84,11 @@ async function registrar(pool,u,b){
   if(typeof chave!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(chave))
     throw erro(400,'Identificador inválido. Atualize a página.');
   const dia=data(b.dia), valor=centavos(b.valor), atual=hoje();
-  if(dia!==atual&&tipo!=='fechamento')throw erro(400,'Registre este movimento na data de hoje.');
+  const podeRetroativo=retroativo(u,dia,atual);
+  if(tipo==='ajuste_troco'&&!podeRetroativo)
+    throw erro(403,'Ajuste retroativo disponível somente para o administrador em dias anteriores de dezembro de 2026, até 31/12.');
+  if(dia!==atual&&tipo!=='fechamento'&&!(podeRetroativo&&['abertura','ajuste_troco'].includes(tipo)))
+    throw erro(400,'Registre este movimento na data de hoje.');
   const c=await pool.connect();
   try{
     await c.query('BEGIN');
@@ -91,11 +101,27 @@ async function registrar(pool,u,b){
     const detalhes={observacao:texto(b.observacao)};
     let origem=null;
     if(tiposCaixa.includes(tipo)){
-      const {rows:turno}=await c.query(`SELECT tipo,valor FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND dia=$2
-        AND tipo IN ('abertura','sangria','fechamento')`,[id,dia]);
+      const {rows:turno}=await c.query(`SELECT id,tipo,valor,origem_id,detalhes FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND dia=$2
+        AND tipo IN ('abertura','ajuste_troco','sangria','fechamento') ORDER BY id DESC`,[id,dia]);
       const abertura=turno.find(x=>x.tipo==='abertura');
       if(tipo==='abertura'&&abertura)throw erro(409,'O caixa desse dia já foi aberto.');
-      if(tipo!=='abertura'&&(!abertura||turno.some(x=>x.tipo==='fechamento')))throw erro(409,'O caixa do dia precisa estar aberto.');
+      const fechamento=turno.find(x=>x.tipo==='fechamento');
+      const ultimoAjuste=alvo=>alvo&&turno.find(x=>x.tipo==='ajuste_troco'&&x.origem_id===alvo.id);
+      const trocoInicial=ultimoAjuste(abertura)?.valor??abertura?.valor;
+      if(tipo==='abertura'&&dia!==atual&&!detalhes.observacao)
+        throw erro(400,'Informe a referência do comprovante ou a justificativa do lançamento retroativo.');
+      if(tipo==='ajuste_troco'){
+        const alvo=b.alvo==='abertura'?abertura:b.alvo==='fechamento'?fechamento:null;
+        if(!alvo)throw erro(404,'Não há registro de abertura ou fechamento para corrigir nesta data.');
+        const anterior=ultimoAjuste(alvo)?.valor??(alvo.tipo==='abertura'?alvo.valor:alvo.detalhes.troco);
+        if(!detalhes.observacao)throw erro(400,'Informe o motivo do ajuste ou a referência do comprovante.');
+        if(!Number.isSafeInteger(b.valorAnterior)||b.valorAnterior!==anterior)
+          throw erro(409,'O troco mudou desde a última consulta. Atualize a tela antes de registrar.');
+        if(valor===anterior)throw erro(400,'O valor informado é igual ao troco atual.');
+        if(alvo.tipo==='fechamento'&&valor>alvo.valor)throw erro(400,'O troco reservado não pode superar o dinheiro contado.');
+        origem=alvo.id;detalhes.anterior=anterior;detalhes.alvo=alvo.tipo;
+      }
+      if(!['abertura','ajuste_troco'].includes(tipo)&&(!abertura||fechamento))throw erro(409,'O caixa do dia precisa estar aberto.');
       if(tipo==='sangria'){
         centavos(valor,1);
         detalhes.referencia=texto(b.referencia,120);
@@ -109,7 +135,8 @@ async function registrar(pool,u,b){
         detalhes.liquido=centavos(b.liquido,-100000000);
         detalhes.notas=b.notas;
         if(!Number.isSafeInteger(detalhes.notas)||detalhes.notas<0||detalhes.notas>10000)throw erro(400,'Informe a quantidade de notas altas.');
-        detalhes.esperado=abertura.valor+detalhes.liquido-turno.filter(x=>x.tipo==='sangria').reduce((s,x)=>s+x.valor,0);
+        detalhes.trocoAbertura=trocoInicial;
+        detalhes.esperado=trocoInicial+detalhes.liquido-turno.filter(x=>x.tipo==='sangria').reduce((s,x)=>s+x.valor,0);
         detalhes.diferenca=valor-detalhes.esperado;
         if(tipo==='fechamento'){
           detalhes.troco=centavos(b.troco);
