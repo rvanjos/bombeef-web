@@ -72,7 +72,7 @@ async function carregarRetPolitica(){
         botoes.push('<button type="button" class="btn btn-s" onclick="abrirEdicaoRetPolitica('+Number(p.id)+')">Editar quantidades</button>',
           retPolBtn(p.id,'aprovar','Aprovar desconto'),retPolBtn(p.id,'recusar','Recusar desconto · informar motivo'));
       }
-      if(permissoesRet.lancarEquipe&&p.status==='cobrar_etiqueta')botoes.push(retPolBtn(p.id,'receber_etiqueta','Confirmar recebimento à vista'));
+      if(permissoesRet.pagamentos&&p.status==='cobrar_etiqueta')botoes.push(retPolBtn(p.id,'receber_etiqueta','Confirmar recebimento à vista'));
       if(proprio&&!p.ciencia_em&&!div&&['registrado','aprovado','pago_etiqueta'].includes(p.status))botoes.push(retPolBtn(p.id,'ciencia','Dar ciência'));
       if(proprio&&!p.divergencia_em)botoes.push(retPolBtn(p.id,'divergencia','Informar divergência'));
       if(permissoesRet.aprovarDesconto&&div)botoes.push(retPolBtn(p.id,'resolver','Registrar tratativa'));
@@ -93,7 +93,7 @@ async function carregarRetPolitica(){
         '<div id="ret-edicao-'+Number(p.id)+'"></div></article>';
   };
   box.innerHTML='<details id="ret-politica-conferencia" class="ret-politica-painel" '+((novasPendencias||((!equipe||fila.length>0)&&(detalhesAberto??pend>0)))?'open':'')+'><summary>Conferência e aprovações'+(pend?' · '+pend+' para conferir':'')+'</summary>'+
-    '<p style="margin-top:8px">'+(equipe?'Após a aprovação, consulte o lançamento na lista de retiradas abaixo.':'A gerente registra e o proprietário aprova. Dar ciência não autoriza desconto em folha.')+'</p>'+
+    '<p style="margin-top:8px">'+(equipe?'Após a aprovação, consulte o lançamento na lista de retiradas abaixo.':'O desconto depende de aprovação do proprietário. Dar ciência não autoriza desconto em folha.')+'</p>'+
     (fila.map(card).join('')||'<p style="padding:8px 0">'+(equipe?'Nenhuma aprovação pendente.':'Nenhum registro neste período.')+'</p>')+'</details>';
   if(tratativas.length)box.insertAdjacentHTML('beforeend','<details id="ret-politica-tratativas" class="ret-politica-painel" '+((tratativasAbertas??true)?'open':'')+'><summary>Cobranças e divergências · '+tratativas.length+'</summary>'+tratativas.map(card).join('')+'</details>');
   if(historico.length)box.insertAdjacentHTML('beforeend','<details id="ret-politica-historico" class="ret-politica-painel" '+(historicoAberto?'open':'')+'><summary>Histórico de decisões · '+historico.length+'</summary>'+historico.map(card).join('')+'</details>');
