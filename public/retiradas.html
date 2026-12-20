@@ -280,7 +280,7 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         </select></div>
       </div>
       <div class="fg"><button type="button" class="btn btn-s" onclick="usarAgoraRetirada()">Usar data e hora de agora</button></div>
-      <div class="fg"><label for="r-canal">Como a gerente autorizou</label><select id="r-canal" onchange="retPoliticaFormulario()">
+      <div class="fg"><label for="r-canal">Forma de autorização</label><select id="r-canal" onchange="retPoliticaFormulario()">
         <option value="loja">Autorização presencial no momento da retirada</option>
         <option value="whatsapp">Autorização prévia e expressa pelo WhatsApp</option>
         <option value="irregular">Sem autorização ou registro regular</option>
@@ -669,7 +669,7 @@ function usarAgoraRetirada(){
   mostrarErroRetirada();
 }
 function abrirModal(){
-  if(!permissoesRet.lancarEquipe){toast('Somente a gerente registra retiradas.');return;}
+  if(!permissoesRet.lancarEquipe){toast('Somente o administrador e a gerente autorizada podem registrar retiradas.');return;}
   usarAgoraRetirada();
   const condicao=document.getElementById('r-modalidade');
   condicao.value='beneficio';
@@ -1324,7 +1324,7 @@ window.abrirRelatorio = async function abrirRelatorio(){
   });
 })();
 </script>
-<script src="/js/retiradas-politica.js?v=pix1"></script>
+<script src="/js/retiradas-politica.js?v=retiradas-admin"></script>
 <script src="/js/retiradas-termo.js?v=20261006-1200"></script>
 </body>
 </html>

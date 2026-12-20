@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const {acesso,teto,validarBeneficio,registrarComPolitica,decidirPolitica}=require('../lib/retiradas-politica');
 const gerente={id:11,lojaId:1,perfil:'gerente_operacional',permissoes:{retiradas_lancar_equipe:true,retiradas_pagamentos:true}};
 const admin={id:12,lojaId:1,perfil:'admin'};
-test('separa consulta geral, lançamento da gerente e aprovação do proprietário',async()=>{
+test('somente administrador e gerente autorizada lançam; aprovação continua reservada ao administrador',async()=>{
   for(const perfil of ['gestor','operador','caixa','contabil']){
     const u={perfil,permissoes:gerente.permissoes};
     assert.equal(acesso(u,'retiradas_visualizar_equipe'),false);
@@ -12,7 +12,8 @@ test('separa consulta geral, lançamento da gerente e aprovação do proprietár
   }
   assert.equal(acesso(admin,'retiradas_visualizar_equipe'),true);
   assert.equal(acesso(gerente,'retiradas_lancar_equipe'),true);
-  await assert.rejects(registrarComPolitica(null,{user:admin},{}),{status:403});
+  assert.equal(acesso(admin,'retiradas_lancar_equipe'),true);
+  await assert.rejects(registrarComPolitica(null,{user:{...gerente,permissoes:{}}},{}),{status:403});
   await assert.rejects(decidirPolitica(null,{user:gerente},1,'aprovar',{}),{status:403});
 });
 test('limite mensal usa 60% do VA e exclui produtos sem benefício válido',()=>{
@@ -88,6 +89,8 @@ test('retirada presencial usa o dia de São Paulo mesmo quando o servidor já es
   assert.equal(gravacoes.length,1);
   await registrar({canal:'whatsapp',dtRetirada:'2026-12-18',referencia:'Mensagem de autorização'});
   assert.deepEqual(gravacoes[1].slice(6,10),['2026-12-18','12/2026','whatsapp','Mensagem de autorização']);
+  assert.deepEqual(await registrarComPolitica(db,{user:admin},body),{pendente_aprovacao:true,politica_id:42});
+  assert.deepEqual(gravacoes[2].slice(0,5),[1,1,12,'beneficio','aguardando']);
 });
 
 test('Pix integral grava retirada e pagamento na mesma loja, sem mexer no saldo anterior',async t=>{
