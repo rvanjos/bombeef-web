@@ -116,6 +116,17 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);}
  #email-status-usuarios{font-size:12px;padding:12px;margin-bottom:12px}
 }
 
+@media(max-width:900px){
+ #funcionarios-tabela,#funcionarios-tabela tbody{display:block;width:100%;min-width:0!important}
+ #funcionarios-tabela thead{display:none}
+ #funcionarios-tabela tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px;padding:14px;border-bottom:2px solid var(--border)}
+ #funcionarios-tabela td{display:block;min-width:0;padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+ #funcionarios-tabela td:first-child,#funcionarios-tabela td:nth-child(3),#funcionarios-tabela td:last-child{grid-column:1/-1}
+ #funcionarios-tabela td:nth-child(4)::before{content:"Limite de retirada";display:block;font:11px 'DM Sans',sans-serif;color:var(--muted)}
+ #funcionarios-tabela td:last-child{display:flex;gap:8px}
+ #funcionarios-tabela .func-edit{flex:1;font-weight:700}
+}
+
 </style>
 </head>
 <body>
@@ -233,7 +244,7 @@ if(window.self !== window.top){
       <div class="pg-sub">Cadastro e limites de retirada</div>
       <div style="margin-bottom:14px"><button class="btn btn-p" onclick="abrirFunc()">＋ Novo Funcionário</button></div>
       <div class="card" style="padding:0;overflow:hidden">
-        <table class="tbl"><thead><tr><th>Nome</th><th>Cargo</th><th>E-mail</th><th>Limite/Mês</th><th>Tipo</th><th>Vínculo RH</th><th>Status</th><th>Ações</th></tr></thead>
+        <table class="tbl" id="funcionarios-tabela"><thead><tr><th>Nome</th><th>Cargo</th><th>E-mail</th><th>Limite/Mês</th><th>Tipo</th><th>Vínculo RH</th><th>Status</th><th>Ações</th></tr></thead>
         <tbody id="tbody-func"></tbody></table>
       </div>
     </div>
@@ -393,7 +404,7 @@ if(window.self !== window.top){
           <option value="">— Sem vínculo —</option>
         </select>
         <div style="font-size:11px;color:var(--muted);margin-top:4px">
-          Vincule ao login do funcionário para que ele acesse o RH e faça apontamentos.
+          O vínculo é usado no acesso pessoal ao RH e ao Ponto. Um administrador pode lançar retiradas para este cadastro mesmo sem vínculo.
         </div>
       </div>
     </div>
@@ -711,13 +722,15 @@ async function carregarFuncionarios(){
     </td>
     <td><span class="pill ${f.ativo?'pill-ok':'pill-off'}">${f.ativo?'Ativo':'Inativo'}</span></td>
     <td>
-      <button class="act-btn" onclick="abrirFunc(${f.id})">✏️</button>
-      ${f.ativo?`<button class="act-btn" onclick="inativarFunc(${f.id})" style="color:var(--red-l)">🗑</button>`:''}
+      <button class="act-btn func-edit" onclick="abrirFunc(${Number(f.id)})">✏️ Editar</button>
+      ${f.ativo?`<button class="act-btn" aria-label="Inativar cadastro" onclick="inativarFunc(${Number(f.id)})" style="color:var(--red-l)">🗑</button>`:''}
     </td>
   </tr>`).join('');
 }
 
+let cargaVinculoFunc=0;
 async function abrirFunc(id){
+  const carga=++cargaVinculoFunc;
   const f = id ? funcionarios.find(x=>x.id===id) : null;
   document.getElementById('func-title').textContent = f?'Editar Funcionário':'Novo Funcionário';
   document.getElementById('f-id').value     = f?.id||'';
@@ -730,42 +743,44 @@ async function abrirFunc(id){
 
   // Carrega usuários para o select de vínculo
   const sel = document.getElementById('f-usuario-id');
-  sel.innerHTML = '<option value="">— Sem vínculo —</option>';
+  sel.replaceChildren(new Option('— Sem vínculo —',''));
+  if(f?.usuario_id)sel.add(new Option(f.usuario_email||'Vínculo atual',String(f.usuario_id),true,true));
+  sel.disabled=true;
+  document.getElementById('modal-func').classList.add('open');
   try {
     const du = await api.get('/auth/usuarios');
-    if(du.ok && du.data){
+    if(carga!==cargaVinculoFunc)return;
+    if(du.ok && Array.isArray(du.data)){
       // IDs já vinculados a outros funcionários (para não oferecer duplicata)
       const vinculados = new Set(
         funcionarios
           .filter(x => x.usuario_id && x.id !== (f?.id))
-          .map(x => x.usuario_id)
+          .map(x => String(x.usuario_id))
       );
       du.data
-        .filter(u => u.ativo && !vinculados.has(u.id))
+        .filter(u => u.ativo && !vinculados.has(String(u.id)) && String(u.id)!==String(f?.usuario_id))
         .forEach(u => {
           const opt = document.createElement('option');
           opt.value = u.id;
           opt.textContent = `${u.nome} (${u.perfil})`;
-          if(f?.usuario_id === u.id) opt.selected = true;
           sel.appendChild(opt);
         });
+      sel.disabled=false;
     }
   } catch(_) {}
-
-  document.getElementById('modal-func').classList.add('open');
 }
-function fecharFunc(){ document.getElementById('modal-func').classList.remove('open'); }
+function fecharFunc(){ ++cargaVinculoFunc; document.getElementById('modal-func').classList.remove('open'); }
 
 async function salvarFunc(){
   const id = document.getElementById('f-id').value;
-  const usuarioId = document.getElementById('f-usuario-id').value;
+  const vinculo = document.getElementById('f-usuario-id');
   const body = {
     nome:           document.getElementById('f-nome').value.trim(),
     cargo:          document.getElementById('f-cargo').value.trim(),
     limiteRetirada: parseFloat(document.getElementById('f-limite').value)||0,
     email:          document.getElementById('f-email').value.trim(),
     telefone:       document.getElementById('f-tel').value.trim(),
-    usuarioId:      usuarioId ? parseInt(usuarioId) : null,
+    ...(!vinculo.disabled ? {usuarioId:vinculo.value ? Number(vinculo.value) : null} : {}),
     freelancer:     document.getElementById('f-freelancer').checked,
   };
   if(!body.nome){ toast('Nome obrigatório'); return; }
