@@ -28,8 +28,8 @@ test('sangria, recebimento com diferença, depósito e fechamento são eventos d
   await a.rejects(lan(operador,'sangria',100,{referencia:'PDV 14'}),{status:409});
   await lan(operador,'abertura',10000);
   await a.rejects(lan(operador,'abertura',10000),{status:409});
-  const s=await lan(operador,'sangria',30000,{referencia:'PDV 14',motivo:'Limite atingido'});
-  await a.rejects(lan(operador,'sangria',30000,{referencia:'PDV 14',motivo:'Limite atingido'}),{status:409});
+  const s=await lan(operador,'sangria',30000,{referencia:'PDV 14',motivo:'Notas altas'});
+  await a.rejects(lan(operador,'sangria',30000,{referencia:'PDV 14',motivo:'Notas altas'}),{status:409});
   await a.rejects(lan(operador,'recebimento',30000,{origem:s.id}),{status:403});
   await lan(gerente,'inicio_escritorio',0);
   await lan({...gerente,lojaId:2},'inicio_escritorio',0);
@@ -43,7 +43,10 @@ test('sangria, recebimento com diferença, depósito e fechamento são eventos d
   await a.rejects(lan(gerente,'saida_escritorio',30000,{destino:'Banco',motivo:'Depósito',retiradoPor:'Responsável pelo depósito'}),{status:409});
   const dep=await lan(gerente,'saida_escritorio',25000,{destino:'Banco',motivo:'Depósito',retiradoPor:'Responsável pelo depósito'});
   a.equal(dep.usuario_id,20);a.equal(dep.detalhes.retiradoPor,'Responsável pelo depósito');
-  const f=await lan(operador,'fechamento',12000,{liquido:32000,notas:0,troco:12000});
+  await lan(gerente,'config',30000);
+  const c=await lan(operador,'contagem',12000,{liquido:32000});
+  a.equal(c.detalhes.esperado,12000);
+  const f=await lan(operador,'fechamento',12000,{liquido:32000,troco:12000});
   a.equal(f.detalhes.esperado,12000);a.equal(f.detalhes.diferenca,0);
   await a.rejects(lan(operador,'sangria',1,{referencia:'PDV 15',motivo:'Outro'}),{status:409});
   a.equal(eventos.filter(e=>e.tipo==='recebimento').length,1);
@@ -62,7 +65,7 @@ test('só admin pode lançar e corrigir troco anterior de dezembro durante a jan
   a.equal(ajuste.origem,antes.id);a.equal(ajuste.detalhes.anterior,11800);a.equal(antes.valor,11800);
   await a.rejects(lan(admin,'ajuste_troco',11900,{...pass,alvo:'abertura',valorAnterior:11800}),{status:409});
   await a.rejects(lan({...admin,lojaId:2},'ajuste_troco',11850,{...pass,alvo:'abertura',valorAnterior:11800}),{status:404});
-  const fim=await lan(admin,'fechamento',11850,{...pass,troco:11850,liquido:0,notas:0});
+  const fim=await lan(admin,'fechamento',11850,{...pass,troco:11850,liquido:0});
   a.equal(fim.detalhes.esperado,11850);
   const final=await lan(admin,'ajuste_troco',11800,{...pass,alvo:'fechamento',valorAnterior:11850});
   a.equal(final.origem,fim.id);a.equal(fim.detalhes.troco,11850);

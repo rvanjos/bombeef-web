@@ -133,8 +133,6 @@ async function registrar(pool,u,b){
       }
       if(['contagem','fechamento'].includes(tipo)){
         detalhes.liquido=centavos(b.liquido,-100000000);
-        detalhes.notas=b.notas;
-        if(!Number.isSafeInteger(detalhes.notas)||detalhes.notas<0||detalhes.notas>10000)throw erro(400,'Informe a quantidade de notas altas.');
         detalhes.trocoAbertura=trocoInicial;
         detalhes.esperado=trocoInicial+detalhes.liquido-turno.filter(x=>x.tipo==='sangria').reduce((s,x)=>s+x.valor,0);
         detalhes.diferenca=valor-detalhes.esperado;
@@ -147,7 +145,6 @@ async function registrar(pool,u,b){
       }
     }else if(tipo==='config'){
       centavos(valor,1);
-      detalhes.notaMinima=centavos(b.notaMinima,1);
     }else{
       const {rows:[s]}=await c.query(saldoSQL,[id]);
       if(tipo==='inicio_escritorio'){

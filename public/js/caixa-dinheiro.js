@@ -60,8 +60,9 @@
     const trocoFinal=ajuste(fechamento)?.valor??fechamento?.detalhes.troco;
     if(abertura)par(resumo,'Troco inicial: '+dinheiro(trocoInicial));
     if(fechamento)par(resumo,'Troco reservado vigente: '+dinheiro(trocoFinal));
-    if(config)par(resumo,'Limite: '+dinheiro(config.valor)+' · Notas altas a partir de '+dinheiro(config.detalhes.notaMinima),'muted');
-    else par(resumo,'A gerência precisa configurar o limite de dinheiro e o valor das notas altas.','muted');
+    if(config)par(resumo,'Limite de dinheiro no caixa: '+dinheiro(config.valor),'muted');
+    else par(resumo,'A gerência precisa configurar o limite de dinheiro no caixa.','muted');
+    if(!fechamento&&atual)par(resumo,'Recebeu nota de R$ 100 ou R$ 200? Retire na hora, encaminhe ao escritório e registre a sangria com o motivo Notas altas.','alerta');
     if(contagem&&contagem.tipo!=='abertura'){
       escrever(resumo,contagem);
       const delta=trocoInicial-(contagem.detalhes.trocoAbertura??abertura.valor);
@@ -73,7 +74,6 @@
     if(config&&contagem&&!fechamento){
       const estimado=contagem.valor-depois.reduce((s,e)=>s+e.valor,0);
       if(estimado>=config.valor)par(resumo,'Limite atingido na última conferência, descontadas as sangrias posteriores. Registre a sangria.','alerta');
-      if(contagem.detalhes.notas>0&&!depois.length)par(resumo,'Foram informadas notas altas. Separe as notas e registre a sangria.','alerta');
     }
     const add=(pai,rotulo,tipo)=>botao($(pai),rotulo,()=>abrir(tipo),'principal');
     if(!abertura&&atual)add('caixa-acoes','Abrir com troco','abertura');
@@ -132,16 +132,15 @@
     acao=tipo;origem=s;tentativa=null;$('campos').replaceChildren();$('erro-form').hidden=true;
     $('titulo-modal').textContent=nomes[tipo];
     $('ajuda').textContent=tipo==='ajuste_troco'?'Valor atual: '+dinheiro(s.valor)+'. O registro original ficará no histórico.':tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
+      tipo==='sangria'?'Para notas de R$ 100 ou R$ 200, informe o valor total retirado e selecione Notas altas. O escritório confirma a chegada.':
       ['contagem','fechamento'].includes(tipo)?'Informe os valores acumulados do dia no PDV. As sangrias registradas aqui serão subtraídas pelo sistema.':'';
     const rotulos={ajuste_troco:'Novo valor do troco (R$)',abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
       fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
       inicio_escritorio:'Dinheiro já existente no escritório (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
     campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
-    if(tipo==='config')campo('notaMinima','Considerar nota alta a partir de (R$)',{valor:estado.config?(estado.config.detalhes.notaMinima/100).toFixed(2).replace('.',','):'100,00'});
     if(['contagem','fechamento'].includes(tipo)){
       campo('liquido','Movimento líquido em dinheiro do PDV, sem sangrias (R$)');
       par($('campos'),'Vendas em dinheiro + suprimentos − devoluções e outras saídas, sem incluir troco inicial nem as sangrias que você registrou aqui.','muted');
-      campo('notas',estado.config?'Quantidade de notas de '+dinheiro(estado.config.detalhes.notaMinima)+' ou mais':'Quantidade de notas altas encontradas',{tipo:'numero'});
     }
     if(tipo==='fechamento')campo('troco','Troco que ficará no caixa para a próxima abertura (R$)');
     if(tipo==='sangria'){
@@ -170,8 +169,7 @@
     const erro=$('erro-form');erro.hidden=true;
     try{
       const campos=Object.fromEntries(new FormData(event.currentTarget));
-      for(const k of ['valor','troco','liquido','notaMinima'])if(k in campos)campos[k]=parse(campos[k]);
-      if('notas' in campos)campos.notas=Number(campos.notas);
+      for(const k of ['valor','troco','liquido'])if(k in campos)campos[k]=parse(campos[k]);
       const payload={...campos,tipo:acao,dia:acao==='recebimento'?estado.hoje:estado.dia,origem:origem?.id,...(acao==='ajuste_troco'?{alvo:origem.alvo,valorAnterior:origem.valor}:{})};
       const chaveDados=JSON.stringify(payload);
       if(tentativa&&tentativa.dados!==chaveDados)
