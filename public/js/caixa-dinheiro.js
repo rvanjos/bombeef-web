@@ -6,7 +6,7 @@
   const dinheiro=v=>brl.format(Number(v)/100);
   const hora=v=>new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
   const data=v=>v.split('-').reverse().join('/');
-  const nomes={abertura:'Abertura',contagem:'Contagem',sangria:'Sangria',recebimento:'Recebimento no escritório',
+  const nomes={abertura:'Abertura',ajuste_troco:'Ajuste de troco',contagem:'Contagem',sangria:'Sangria',recebimento:'Recebimento no escritório',
     fechamento:'Fechamento',inicio_escritorio:'Saldo inicial do escritório',saida_escritorio:'Saída do escritório',
     conferencia_escritorio:'Conferência do escritório',config:'Limites da loja'};
   let estado,sequencia=0,acao,origem,enviando=false,tentativa;
@@ -20,6 +20,7 @@
     par(e,(nomes[d.tipo]||d.tipo)+' · '+dinheiro(d.valor),'');
     par(e,d.nome+' · '+hora(d.criado_em)+(d.origem_id?' · Sangria #'+d.origem_id:''),'muted');
     if(f.esperado!==undefined)par(e,'Esperado: '+dinheiro(f.esperado)+' · Diferença: '+dinheiro(f.diferenca),f.diferenca?'alerta':'ok');
+    if(d.tipo==='ajuste_troco')par(e,'Troco de '+f.alvo+': '+dinheiro(f.anterior)+' → '+dinheiro(d.valor));
     if(f.troco!==undefined)par(e,'Troco reservado: '+dinheiro(f.troco));
     if(f.notas)par(e,'Notas altas contadas: '+f.notas);
     if(f.destino||f.motivo||f.referencia)par(e,[f.motivo,f.destino,f.referencia].filter(Boolean).join(' · '));
@@ -54,10 +55,21 @@
     }
     const resumo=$('caixa-resumo');
     par(resumo,fechamento?'Caixa fechado':abertura?'Caixa aberto':'Sem abertura para esta data',fechamento?'ok':'');
-    if(abertura)par(resumo,'Troco inicial: '+dinheiro(abertura.valor));
+    const ajuste=alvo=>alvo&&eventos.find(x=>x.tipo==='ajuste_troco'&&x.origem_id===alvo.id);
+    const trocoInicial=ajuste(abertura)?.valor??abertura?.valor;
+    const trocoFinal=ajuste(fechamento)?.valor??fechamento?.detalhes.troco;
+    if(abertura)par(resumo,'Troco inicial: '+dinheiro(trocoInicial));
+    if(fechamento)par(resumo,'Troco reservado vigente: '+dinheiro(trocoFinal));
     if(config)par(resumo,'Limite: '+dinheiro(config.valor)+' · Notas altas a partir de '+dinheiro(config.detalhes.notaMinima),'muted');
     else par(resumo,'A gerência precisa configurar o limite de dinheiro e o valor das notas altas.','muted');
-    if(contagem&&contagem.tipo!=='abertura')escrever(resumo,contagem);
+    if(contagem&&contagem.tipo!=='abertura'){
+      escrever(resumo,contagem);
+      const delta=trocoInicial-(contagem.detalhes.trocoAbertura??abertura.valor);
+      if(delta&&Number.isSafeInteger(contagem.detalhes.esperado)){
+        const revisto=contagem.detalhes.esperado+delta;
+        par(resumo,'Com o troco corrigido — esperado: '+dinheiro(revisto)+' · diferença: '+dinheiro(contagem.valor-revisto),'alerta');
+      }
+    }
     if(config&&contagem&&!fechamento){
       const estimado=contagem.valor-depois.reduce((s,e)=>s+e.valor,0);
       if(estimado>=config.valor)par(resumo,'Limite atingido na última conferência, descontadas as sangrias posteriores. Registre a sangria.','alerta');
@@ -65,6 +77,11 @@
     }
     const add=(pai,rotulo,tipo)=>botao($(pai),rotulo,()=>abrir(tipo),'principal');
     if(!abertura&&atual)add('caixa-acoes','Abrir com troco','abertura');
+    if(estado.trocoRetroativo){
+      if(!abertura)add('caixa-acoes','Lançar troco anterior','abertura');
+      if(abertura)botao($('caixa-acoes'),'Corrigir troco de abertura',()=>abrir('ajuste_troco',{alvo:'abertura',valor:trocoInicial}));
+      if(fechamento)botao($('caixa-acoes'),'Corrigir troco reservado',()=>abrir('ajuste_troco',{alvo:'fechamento',valor:trocoFinal}));
+    }
     if(abertura&&!fechamento){
       if(atual){add('caixa-acoes','Conferir dinheiro','contagem');add('caixa-acoes','Registrar sangria','sangria');}
       add('caixa-acoes','Fechar caixa','fechamento');
@@ -114,9 +131,9 @@
   function abrir(tipo,s=null){
     acao=tipo;origem=s;tentativa=null;$('campos').replaceChildren();$('erro-form').hidden=true;
     $('titulo-modal').textContent=nomes[tipo];
-    $('ajuda').textContent=tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
+    $('ajuda').textContent=tipo==='ajuste_troco'?'Valor atual: '+dinheiro(s.valor)+'. O registro original ficará no histórico.':tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
       ['contagem','fechamento'].includes(tipo)?'Informe os valores acumulados do dia no PDV. As sangrias registradas aqui serão subtraídas pelo sistema.':'';
-    const rotulos={abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
+    const rotulos={ajuste_troco:'Novo valor do troco (R$)',abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
       fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
       inicio_escritorio:'Dinheiro já existente no escritório (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
     campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
@@ -137,7 +154,8 @@
       campo('destino','Destino (ex.: banco, caixa ou fornecedor)',{tipo:'texto'});
       campo('referencia','Referência ou comprovante (opcional)',{tipo:'texto',opcional:true});
     }
-    if(tipo!=='config')campo('observacao','Observação (obrigatória se houver diferença)',{tipo:'texto',opcional:true});
+    const justificativa=tipo==='ajuste_troco'||(tipo==='abertura'&&estado.trocoRetroativo);
+    if(tipo!=='config')campo('observacao',justificativa?'Motivo ou referência do comprovante':'Observação (obrigatória se houver diferença)',{tipo:'texto',opcional:!justificativa});
     $('modal').showModal();
   }
   function parse(v){
@@ -154,7 +172,7 @@
       const campos=Object.fromEntries(new FormData(event.currentTarget));
       for(const k of ['valor','troco','liquido','notaMinima'])if(k in campos)campos[k]=parse(campos[k]);
       if('notas' in campos)campos.notas=Number(campos.notas);
-      const payload={...campos,tipo:acao,dia:acao==='recebimento'?estado.hoje:estado.dia,origem:origem?.id};
+      const payload={...campos,tipo:acao,dia:acao==='recebimento'?estado.hoje:estado.dia,origem:origem?.id,...(acao==='ajuste_troco'?{alvo:origem.alvo,valorAnterior:origem.valor}:{})};
       const chaveDados=JSON.stringify(payload);
       if(tentativa&&tentativa.dados!==chaveDados)
         throw Error('O registro anterior pode ter sido recebido. Reenvie os mesmos dados ou atualize e confira o histórico antes de mudar.');
