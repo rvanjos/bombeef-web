@@ -40,9 +40,9 @@ test('sangria, recebimento com diferença, depósito e fechamento são eventos d
   a.deepEqual(await lan(gerente,'recebimento',29500,{origem:s.id,chave}),{id:r.id,repetido:true});
   await a.rejects(lan(gerente,'recebimento',30000,{origem:s.id}),{status:409});
   a.equal(r.detalhes.diferenca,-500);
-  await a.rejects(lan(gerente,'saida_escritorio',30000,{destino:'Banco',motivo:'Depósito'}),{status:409});
-  const dep=await lan(gerente,'saida_escritorio',25000,{destino:'Banco',motivo:'Depósito'});
-  a.equal(dep.usuario_id,20);
+  await a.rejects(lan(gerente,'saida_escritorio',30000,{destino:'Banco',motivo:'Depósito',retiradoPor:'Responsável pelo depósito'}),{status:409});
+  const dep=await lan(gerente,'saida_escritorio',25000,{destino:'Banco',motivo:'Depósito',retiradoPor:'Responsável pelo depósito'});
+  a.equal(dep.usuario_id,20);a.equal(dep.detalhes.retiradoPor,'Responsável pelo depósito');
   const f=await lan(operador,'fechamento',12000,{liquido:32000,notas:0,troco:12000});
   a.equal(f.detalhes.esperado,12000);a.equal(f.detalhes.diferenca,0);
   await a.rejects(lan(operador,'sangria',1,{referencia:'PDV 15',motivo:'Outro'}),{status:409});
