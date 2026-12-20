@@ -9,7 +9,7 @@ function fixture(){
     if(/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
     const loja=eventos.filter(e=>e.loja_id===p[0]);
     if(q.includes('chave=$2'))return {rows:loja.filter(e=>e.chave===p[1])};
-    if(q.includes("tipo IN ('abertura','sangria','fechamento')"))return {rows:loja.filter(e=>e.dia===p[1])};
+    if(q.includes("tipo IN ('abertura','ajuste_troco','sangria','fechamento')"))return {rows:loja.filter(e=>e.dia===p[1]).reverse().map(e=>({...e,origem_id:e.origem}))};
     if(q.includes("lower(detalhes->>'referencia')"))return {rows:loja.filter(e=>e.dia===p[1]&&e.detalhes.referencia===p[2])};
     if(q.includes("AS inicializado"))return {rows:[{inicializado:loja.filter(e=>e.tipo==='inicio_escritorio').length,
       saldo:loja.reduce((s,e)=>s+(['inicio_escritorio','recebimento'].includes(e.tipo)?e.valor:e.tipo==='saida_escritorio'?-e.valor:0),0)}]};
@@ -47,4 +47,28 @@ test('sangria, recebimento com diferença, depósito e fechamento são eventos d
   a.equal(f.detalhes.esperado,12000);a.equal(f.detalhes.diferenca,0);
   await a.rejects(lan(operador,'sangria',1,{referencia:'PDV 15',motivo:'Outro'}),{status:409});
   a.equal(eventos.filter(e=>e.tipo==='recebimento').length,1);
+});
+
+test('só admin pode lançar e corrigir troco anterior de dezembro durante a janela, sem sobrescrever o histórico',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-20T15:00:00Z')});
+  const {lan,eventos}=fixture();
+  const admin={...gerente,perfil:'admin'}, pass={dia:'2026-12-19',observacao:'Fechamento PDV 284'};
+  await a.rejects(lan(gerente,'abertura',11800,pass),{status:400});
+  await a.rejects(lan(admin,'abertura',11800,{...pass,observacao:''}),{status:400});
+  await a.rejects(lan(admin,'abertura',11800,{...pass,dia:'2026-11-30'}),{status:400});
+  await a.rejects(lan(admin,'abertura',11800,{...pass,dia:'2026-12-21'}),{status:400});
+  const antes=await lan(admin,'abertura',11800,pass);
+  const ajuste=await lan(admin,'ajuste_troco',11850,{...pass,alvo:'abertura',valorAnterior:11800});
+  a.equal(ajuste.origem,antes.id);a.equal(ajuste.detalhes.anterior,11800);a.equal(antes.valor,11800);
+  await a.rejects(lan(admin,'ajuste_troco',11900,{...pass,alvo:'abertura',valorAnterior:11800}),{status:409});
+  await a.rejects(lan({...admin,lojaId:2},'ajuste_troco',11850,{...pass,alvo:'abertura',valorAnterior:11800}),{status:404});
+  const fim=await lan(admin,'fechamento',11850,{...pass,troco:11850,liquido:0,notas:0});
+  a.equal(fim.detalhes.esperado,11850);
+  const final=await lan(admin,'ajuste_troco',11800,{...pass,alvo:'fechamento',valorAnterior:11850});
+  a.equal(final.origem,fim.id);a.equal(fim.detalhes.troco,11850);
+  await a.rejects(lan(admin,'ajuste_troco',11851,{...pass,alvo:'fechamento',valorAnterior:11800}),{status:400});
+  t.mock.timers.setTime(Date.parse('2027-01-01T03:00:00Z'));
+  await a.rejects(lan(admin,'ajuste_troco',11890,{...pass,alvo:'abertura',valorAnterior:11850}),{status:403});
+  await a.rejects(lan(admin,'abertura',11800,{...pass,dia:'2026-12-30'}),{status:400});
+  a.equal(eventos.length,4);
 });
