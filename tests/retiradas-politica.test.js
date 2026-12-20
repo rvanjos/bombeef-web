@@ -66,7 +66,11 @@ test('retirada presencial usa o dia de São Paulo mesmo quando o servidor já es
   t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-20T01:30:00Z')});
   const gravacoes=[];
   const client={release(){},async query(sql,args){
-    if(sql.includes('FROM funcionarios'))return {rows:[{id:1,vale_alimentacao:550}]};
+    if(sql.includes('FROM funcionarios')){
+      assert.match(sql,/id=\$1 AND loja_id=\$2 AND ativo=true/);
+      assert.doesNotMatch(sql,/NOT COALESCE\(freelancer/);
+      return {rows:args[0]===1&&args[1]===1?[{id:1,vale_alimentacao:550,freelancer:true,usuario_id:null}]:[]};
+    }
     if(sql.includes('FROM produtos p'))return {rows:[{id:7,descricao:'Produto A',preco_custo:15.90,preco_venda:31.80}]};
     if(sql.includes('SUM(total_beneficio)'))return {rows:[{total:0}]};
     if(sql.includes('INSERT INTO retiradas_politica')){
@@ -91,6 +95,7 @@ test('retirada presencial usa o dia de São Paulo mesmo quando o servidor já es
   assert.deepEqual(gravacoes[1].slice(6,10),['2026-12-18','12/2026','whatsapp','Mensagem de autorização']);
   assert.deepEqual(await registrarComPolitica(db,{user:admin},body),{pendente_aprovacao:true,politica_id:42});
   assert.deepEqual(gravacoes[2].slice(0,5),[1,1,12,'beneficio','aguardando']);
+  await assert.rejects(registrarComPolitica(db,{user:{...admin,lojaId:2}},body),{status:404});
 });
 
 test('Pix integral grava retirada e pagamento na mesma loja, sem mexer no saldo anterior',async t=>{
