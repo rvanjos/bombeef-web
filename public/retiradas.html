@@ -289,20 +289,19 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         <div class="fg"><label for="r-hora">Hora real da retirada</label><input id="r-hora" type="time" required></div>
         <div class="fg"><label for="r-modalidade">Condição da compra</label><select id="r-modalidade" onchange="retPoliticaFormulario(true)">
           <option value="beneficio">Com benefício — aprovação do proprietário</option>
-          <option value="pix_avista">Pix à vista</option>
           <option value="etiqueta">Preço de etiqueta</option>
           <option value="irregular">Retirada irregular — etiqueta à vista</option>
         </select></div>
       </div>
       <div class="fg"><button type="button" class="btn btn-s" onclick="usarAgoraRetirada()">Usar data e hora de agora</button>
-        <button type="button" class="btn btn-g" id="r-atalho-pix" hidden onclick="document.getElementById('r-modalidade').value='pix_avista';retPoliticaFormulario(true)">Pagar no Pix agora</button></div>
+        <label id="r-atalho-pix" hidden style="display:inline-flex;align-items:center;gap:6px;margin:8px"><input type="checkbox" id="r-pix-opcao" onchange="retPoliticaFormulario()"> Pagamento por Pix</label></div>
       <div class="fg"><label for="r-canal">Forma de autorização</label><select id="r-canal" onchange="retPoliticaFormulario()">
         <option value="loja">Autorização presencial no momento da retirada</option>
         <option value="whatsapp">Autorização prévia e expressa pelo WhatsApp</option>
         <option value="irregular">Sem autorização ou registro regular</option>
       </select></div>
       <div class="fg" id="r-bloco-referencia" hidden><label for="r-referencia">Referência da mensagem com a autorização</label><input id="r-referencia" maxlength="500" placeholder="Ex.: mensagem de 17/12 às 15h15; preserve a conversa"></div>
-      <div class="limite-alert" id="r-regra-beneficio">Uso pessoal. Não se aplica a produtos promocionais ou especiais. Separe-os em um lançamento pelo preço de etiqueta.</div>
+      <div class="limite-alert" id="r-regra-beneficio">Uso pessoal. Não se aplica a produtos promocionais ou especiais. Marque esses itens como Sem benefício.</div>
 
       <!-- Itens -->
       <div style="background:#faf7f4;border-radius:9px;padding:10px;margin-bottom:10px">
@@ -696,7 +695,7 @@ function abrirModal(){
   usarAgoraRetirada();
   const condicao=document.getElementById('r-modalidade');
   condicao.value='beneficio';
-  condicao.querySelector('[value=pix_avista]').disabled=!permissoesRet.pagamentos;
+  document.getElementById('r-pix-opcao').checked=false;
   document.getElementById('r-atalho-pix').hidden=!permissoesRet.pagamentos;
   document.getElementById('r-motivo-preco').value='';
   document.getElementById('r-canal').value='loja';
@@ -839,7 +838,8 @@ async function atualizarLimite(){
 
 function previewRetirada(){
   const el=document.getElementById('r-pagamento-previa');
-  if(document.getElementById('r-modalidade')?.value==='pix_avista'){
+  const tipo=document.getElementById('r-modalidade')?.value;
+  if(tipo==='pix_avista'||(tipo==='etiqueta'&&document.getElementById('r-pix-opcao')?.checked)){
     el.textContent='Total para receber no Pix: '+fmt.brl(retTotalAtual)+'. O pagamento integral quita apenas esta retirada.';
     return;
   }
@@ -876,6 +876,7 @@ function addItemRet() {
       <input type="hidden" id="ret-prodId-${idx}">
       <input type="hidden" id="ret-cod-${idx}">
       <input type="hidden" id="ret-desc-${idx}">
+      <label id="ret-sem-label-${idx}" hidden style="display:block;font-size:11px;margin-top:4px"><input type="checkbox" id="ret-sem-${idx}" onchange="retPoliticaFormulario()" style="width:auto"> Sem benefício · preço de etiqueta</label>
     </div>
     <label><span class="ret-item-label">Quantidade</span><input id="ret-qtd-${idx}" aria-label="Quantidade" type="number" step="0.001" min="0.001" value="1"
       oninput="calcTotalRet()" style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center"></label>
@@ -923,19 +924,17 @@ function selecionarProdRet(idx, p) {
   const campo=document.getElementById(`ret-preco-${idx}`);
   campo.dataset.custo=Number(p.preco_custo||0);
   campo.dataset.etiqueta=Number(p.preco_venda||0);
-  const custo = (document.getElementById('r-modalidade').value==='beneficio'?campo.dataset.custo:campo.dataset.etiqueta);
-  document.getElementById(`ret-busca-${idx}`).value    = `${p.codigo||''} — ${p.descricao||''}`.replace(/^— /,'');
-  document.getElementById(`ret-prodId-${idx}`).value   = p.id||'';
-  document.getElementById(`ret-cod-${idx}`).value      = p.codigo||'';
-  document.getElementById(`ret-desc-${idx}`).value     = p.descricao||'';
-  campo.value=custo;
-  const modo=document.getElementById('r-modalidade').value;
-  campo.dataset.modoPreco=modo==='pix_avista'?'etiqueta':modo;
-  campo.dataset.precoPadrao=custo;
-  campo.readOnly=!permissoesRet.editar||modo==='irregular';
-  const ac = document.getElementById(`ret-ac-${idx}`);
-  if(ac) ac.style.display='none';
-  calcTotalRet();
+  document.getElementById(`ret-busca-${idx}`).value = `${p.codigo||''} — ${p.descricao||''}`.replace(/^— /,'');
+  document.getElementById(`ret-prodId-${idx}`).value=p.id||'';
+  document.getElementById(`ret-cod-${idx}`).value=p.codigo||'';
+  document.getElementById(`ret-desc-${idx}`).value=p.descricao||'';
+  const sem=document.getElementById(`ret-sem-${idx}`);
+  const classificacao=[p.descricao,p.categoria].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+  sem.checked=sem.disabled=/\b(WAGYU|PROMOCAO|PROMOCIONAL)\b/.test(classificacao);
+  delete campo.dataset.modoPreco;
+  const ac=document.getElementById(`ret-ac-${idx}`);
+  if(ac)ac.style.display='none';
+  retPoliticaFormulario();
   if(!matchMedia('(max-width:700px)').matches)document.getElementById(`ret-qtd-${idx}`)?.focus();
 }
 
@@ -987,15 +986,17 @@ async function salvar(){
     const ajustado=permissoesRet.editar&&campoPreco?.dataset?.precoPadrao!==undefined&&!campoPreco.readOnly&&
       precoUnitario!==Number(campoPreco.dataset.precoPadrao);
     if(ajustado&&!(precoUnitario>0)){mostrarErroRetirada('Informe um preço maior que zero para '+descricao+'.');return;}
-    itens.push({produtoId,descricao,qtd,precoUnitario,...(ajustado?{precoAjustado:precoUnitario}:{})});
+    itens.push({produtoId,descricao,qtd,precoUnitario,semBeneficio:document.getElementById(`ret-sem-${idx}`)?.checked===true,...(ajustado?{precoAjustado:precoUnitario}:{})});
   }
   if (!itens.length){ toast('Adicione ao menos um produto'); return; }
 
   const modalidade=document.getElementById('r-modalidade').value;
-  const pixIntegral=modalidade==='pix_avista';
+  const preferePix=document.getElementById('r-pix-opcao')?.checked===true;
+  const pixIntegral=modalidade==='pix_avista'||(modalidade==='etiqueta'&&preferePix);
+  const pixAposAprovacao=modalidade==='beneficio'&&preferePix;
   const motivoPreco=document.getElementById('r-motivo-preco')?.value.trim();
   if(itens.some(i=>i.precoAjustado!==undefined)&&!motivoPreco){mostrarErroRetirada('Informe o motivo do ajuste de preço.');return;}
-  const valorPagoAgora=Number(document.getElementById('r-pago-agora').value||0);
+  const valorPagoAgora=modalidade==='beneficio'?0:Number(document.getElementById('r-pago-agora').value||0);
   if(!Number.isFinite(valorPagoAgora)||valorPagoAgora<0){mostrarErroRetirada('Informe um pagamento válido.');return;}
   if(pixIntegral){
     const total=itens.reduce((s,i)=>s+Math.round(i.qtd*i.precoUnitario*100),0);
@@ -1008,7 +1009,7 @@ async function salvar(){
   try {
     const d=await api.post('/api/retiradas',{
       funcionarioId:Number(funcId),itens,dtRetirada:dt,observacao:obs,motivoPreco,
-      horaRetirada:hora,modalidade:pixIntegral?'etiqueta':modalidade,pixIntegral,
+      horaRetirada:hora,modalidade:pixIntegral?'etiqueta':modalidade,pixIntegral,pixAposAprovacao,
       canal:document.getElementById('r-canal').value,referencia:document.getElementById('r-referencia').value,
       valorPagoAgora,formaPagamento:pixIntegral?'pix':document.getElementById('r-forma-agora').value
     });
@@ -1017,7 +1018,7 @@ async function salvar(){
       if(d.pagamento_minimo!==undefined) document.getElementById('r-pagamento-previa').textContent=`Pagamento imediato mínimo atualizado: ${fmt.brl(d.pagamento_minimo)}. Nenhum item foi gravado. Confira o valor recebido e confirme novamente.`;
       return;
     }
-    toast(d.pendente_aprovacao ? 'Retirada registrada. Desconto aguardando aprovação do proprietário.' : d.pendente_etiqueta ? 'Ocorrência registrada. Recebimento à vista pendente.' : `✅ ${itens.length} item(s) registrado(s) · Pago agora: ${fmt.brl(d.valor_pago||0)}.`);
+    toast(d.pendente_aprovacao ? (pixAposAprovacao?'Solicitação de Pix com desconto enviada para aprovação. Confira o valor aprovado antes de receber.':'Retirada registrada. Desconto aguardando aprovação do proprietário.') : d.pendente_etiqueta ? 'Ocorrência registrada. Recebimento à vista pendente.' : `✅ ${itens.length} item(s) registrado(s) · Pago agora: ${fmt.brl(d.valor_pago||0)}.`);
     if(d.aviso) alert(d.aviso);
     retSalvando=false; fecharModal(); await carregarFuncionarios(); await carregar();
   } catch (_) { mostrarErroRetirada('Não foi possível confirmar. Confira o histórico antes de tentar novamente.'); }
@@ -1309,7 +1310,7 @@ window.abrirRelatorio = async function abrirRelatorio(){
   });
 })();
 </script>
-<script src="/js/retiradas-politica.js?v=pix-ajuste-preco"></script>
+<script src="/js/retiradas-politica.js?v=pix-misto"></script>
 <script src="/js/retiradas-termo.js?v=20261006-1200"></script>
 </body>
 </html>
