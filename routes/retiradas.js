@@ -177,7 +177,7 @@ module.exports = function (pool, app) {
         SELECT f.id, f.nome,
                COALESCE(f.limite_retirada,0)::numeric AS limite,
                f.vale_alimentacao,
-               COALESCE((SELECT SUM(p.total_beneficio) FROM retiradas_politica p WHERE p.loja_id=f.loja_id
+               COALESCE((SELECT SUM(COALESCE(p.total_elegivel,p.total_beneficio)) FROM retiradas_politica p WHERE p.loja_id=f.loja_id
                  AND p.funcionario_id=f.id AND p.mes=$${params.length} AND p.status IN ('aguardando','aprovado')),0) AS beneficio_usado,
           COALESCE(SUM(${saldoAbertoSQL('ret')}),0)::numeric AS usado
           FROM funcionarios f
@@ -667,7 +667,7 @@ module.exports = function (pool, app) {
     }
     try{
       const {rows}=await pool.query(`SELECT p.id,p.funcionario_id,f.nome AS funcionario_nome,p.modalidade,p.status,p.retirada_em,
-        p.total_beneficio,p.total_etiqueta,p.itens,p.ciencia_em,p.divergencia,p.divergencia_em,p.resolucao,p.resolvido_em,p.motivo_decisao,
+        p.total_beneficio,p.total_etiqueta,p.pix_apos_aprovacao,p.recebido_em,p.itens,p.ciencia_em,p.divergencia,p.divergencia_em,p.resolucao,p.resolvido_em,p.motivo_decisao,
         p.criado_em,p.decidido_em,
         jsonb_array_length(p.historico_edicoes) AS versao,
         p.historico_edicoes->(-1)->>'motivo' AS motivo_edicao,
@@ -685,7 +685,7 @@ module.exports = function (pool, app) {
     const id=Number(req.params.id),acao=req.params.acao,body=req.body||{},loja=req.user.lojaId;
     if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Registro inválido.'});
     try{
-      if(['editar','aprovar','recusar','receber_etiqueta'].includes(acao))await politica.decidirPolitica(pool,req,id,acao,body);
+      if(['editar','aprovar','aprovar_pix','recusar','receber_etiqueta'].includes(acao))await politica.decidirPolitica(pool,req,id,acao,body);
       else{
         const motivo=String(body.motivo||'').trim().slice(0,1000);
         if(acao==='resolver'&&!politica.dono(req.user))return res.status(403).json({ok:false,erro:'Somente o proprietário resolve divergências.'});

@@ -44,7 +44,7 @@ test('somente o proprietário corrige, com motivo, teto e registro dos valores a
     if(q.includes('FROM funcionarios'))return {rows:[{id:1,vale_alimentacao:550}]};
     if(q.startsWith('SELECT *'))return {rows:[p]};
     if(q.includes('SELECT motivo'))return {rows:[]};
-    if(q.includes('SUM(total_beneficio)'))return {rows:[{total:0}]};
+    if(q.includes('SUM(COALESCE(total_elegivel,total_beneficio))'))return {rows:[{total:0}]};
     return {rows:[]};
   }};
   const db={connect:async()=>c},body={quantidades:[1],motivo:'Conferi a quantidade',versao:0};
@@ -72,7 +72,7 @@ test('retirada presencial usa o dia de São Paulo mesmo quando o servidor já es
       return {rows:args[0]===1&&args[1]===1?[{id:1,vale_alimentacao:550,freelancer:true,usuario_id:null}]:[]};
     }
     if(sql.includes('FROM produtos p'))return {rows:[{id:7,descricao:'Produto A',preco_custo:15.90,preco_venda:31.80}]};
-    if(sql.includes('SUM(total_beneficio)'))return {rows:[{total:0}]};
+    if(sql.includes('SUM(COALESCE(total_elegivel,total_beneficio))'))return {rows:[{total:0}]};
     if(sql.includes('INSERT INTO retiradas_politica')){
       gravacoes.push(args);
       return {rows:[{id:42}]};
@@ -131,4 +131,47 @@ test('Pix integral grava retirada e pagamento na mesma loja, sem mexer no saldo 
   assert.deepEqual(writes[1][1],[1,'2026-12-19',30,'pix','Pagamento no ato da retirada',11,1]);
   assert.deepEqual(writes[2][1].slice(12,15),[1,0,'pago']);
   assert.deepEqual(writes[3][1],[43,44,30,1]);
+});
+
+test('Pix com benefício mantém preço ajustado, cobra Wagyu pela etiqueta e só quita com aprovação',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-21T15:00:00Z')});
+  let pedido,saldoPix;
+  const c={release(){},async query(q,a){
+    if(q.startsWith('SELECT funcionario_id'))return {rows:pedido?[{funcionario_id:1}]:[]};
+    if(q.includes('FROM funcionarios'))return {rows:[{id:1,vale_alimentacao:550,limite_retirada:1000}]};
+    if(q.includes('FROM produtos p'))return {rows:[a[0]===7?
+      {id:7,descricao:'Queijo',preco_custo:20,preco_venda:40}:
+      {id:8,descricao:'Wagyu',preco_custo:200,preco_venda:499}]};
+    if(q.includes('SUM(COALESCE(total_elegivel'))return {rows:[{total:300}]};
+    if(q.includes('SELECT COALESCE(SUM(CASE'))return {rows:[{total:0}]};
+    if(q.includes('INSERT INTO retiradas_politica')){
+      pedido={id:43,loja_id:a[0],funcionario_id:a[1],gerente_id:a[2],status:a[4],data_br:a[6],mes:a[7],
+        itens:JSON.parse(a[11]),total_beneficio:a[12],total_etiqueta:a[13],pix_apos_aprovacao:a[15],total_elegivel:a[16]};
+      return {rows:[pedido]};
+    }
+    if(q.startsWith('SELECT *,data_ref'))return {rows:[pedido]};
+    if(q.startsWith('INSERT INTO pagamentos_retiradas')){saldoPix=a;return {rows:[{id:70}]};}
+    if(q.startsWith('INSERT INTO retiradas'))return {rows:[{id:71,status:a[14]}]};
+    if(q.startsWith('UPDATE retiradas_politica SET status'))pedido.status=a[2];
+    return {rows:[]};
+  }};
+  const db={connect:async()=>c};
+  const req=user=>({user,podeRetirada:key=>acesso(user,key)});
+  const body={funcionarioId:1,modalidade:'beneficio',canal:'loja',dtRetirada:'2026-12-21',horaRetirada:'12:00',
+    motivoPreco:'Ajuste autorizado para conferência',pixAposAprovacao:true,itens:[
+      {produtoId:7,qtd:1,precoAjustado:18},{produtoId:8,qtd:1,semBeneficio:true}
+    ]};
+  await assert.rejects(registrarComPolitica(db,req(gerente),{...body,valorPagoAgora:517,formaPagamento:'pix'}),{status:422});
+  const r=await registrarComPolitica(db,req(gerente),body);
+  assert.equal(r.pendente_aprovacao,true);
+  assert.equal(pedido.total_beneficio,517);
+  assert.equal(pedido.total_elegivel,18);
+  assert.equal(pedido.itens[1].beneficio,499);
+  assert.equal(saldoPix,undefined);
+  await assert.rejects(decidirPolitica(db,req(gerente),43,'aprovar_pix',{valorRecebido:517}),{status:403});
+  await assert.rejects(decidirPolitica(db,req(admin),43,'aprovar_pix',{valorRecebido:539}),{status:400});
+  await decidirPolitica(db,req(admin),43,'aprovar_pix',{valorRecebido:517});
+  assert.deepEqual(saldoPix.slice(2,4),[517,'pix']);
+  assert.equal(pedido.status,'aprovado');
+  await assert.rejects(decidirPolitica(db,req(admin),43,'aprovar_pix',{valorRecebido:517}),{status:409});
 });

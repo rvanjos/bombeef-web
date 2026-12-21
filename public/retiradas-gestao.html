@@ -223,7 +223,7 @@ async function marcarPDVLote(){
 async function pdv(id,desfazer){if(desfazer&&!confirm('Desfazer a baixa no PDV?'))return;const d=await api.patch(`/api/retiradas/${id}/baixa-pdv`,{desfazer});if(!d?.ok){toast('Erro: '+(d?.erro||'sem permissão'));return}toast(desfazer?'↩ Baixa no PDV desfeita':'✅ Baixa no PDV registrada');await carregar()}
 function exportarCSV(){let a;if(view==='pessoas')a=base();else a=visiveis();const rows=[['Data','Mês origem','Funcionário','Produto','Qtd','Valor','Status','Data pagamento','PDV'],...ordenar(a).map(r=>[String(r.dt_retirada||'').slice(0,10),r.mes||'',r.funcionario_nome||'',nomeProduto(r),r.qtd||'',r.valor_total||0,pago(r)?'Pago':'Em aberto',String(r.dt_pagamento||'').slice(0,10),r.baixa_pdv?'Baixado':'Pendente'])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),u=URL.createObjectURL(blob),aEl=document.createElement('a');aEl.href=u;aEl.download=`retiradas-${view}-${$('mes').value}.csv`;aEl.click();URL.revokeObjectURL(u)}
 </script>
-<script src="/js/retiradas-politica.js"></script>
+<script src="/js/retiradas-politica.js?v=pix-misto"></script>
 <script>BB.modulo({nome:'retiradas-gestao',init,reload:carregar,eventos:['retiradas_atualizado']});</script>
 </body>
 </html>

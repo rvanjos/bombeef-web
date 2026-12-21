@@ -10,7 +10,8 @@ function retPoliticaFormulario(trocouModalidade){
   else if(trocouModalidade&&canal.value==='irregular')canal.value='loja';
   else if(canal.value==='irregular')modalidade.value='irregular';
   else if(modalidade.value==='irregular')modalidade.value='etiqueta';
-  const beneficio=modalidade.value==='beneficio',pix=modalidade.value==='pix_avista';
+  const beneficio=modalidade.value==='beneficio',preferePix=el('r-pix-opcao')?.checked===true;
+  const pix=modalidade.value==='pix_avista'||(modalidade.value==='etiqueta'&&preferePix);
   el('r-bloco-referencia').hidden=canal.value!=='whatsapp';
   el('r-pagamento-ato').hidden=beneficio;
   el('r-forma-agora-campo').hidden=pix;
@@ -18,17 +19,20 @@ function retPoliticaFormulario(trocouModalidade){
   el('r-pix-total').hidden=!pix;
   if(beneficio||trocouModalidade)el('r-pago-agora').value='0.00';
   el('r-regra-beneficio').textContent=beneficio
-    ? 'Desconto sujeito à decisão do proprietário. Não receba antes da aprovação. Produtos especiais ou promocionais devem ser registrados separadamente pelo preço de etiqueta.'
+    ? ((preferePix?'Pix solicitado; aguarde a aprovação do desconto antes de cobrar. ':'O desconto depende da aprovação do proprietário. ')+ 'Itens sem benefício, como Wagyu, ficam pelo preço de etiqueta no mesmo lançamento.')
     : pix?'Confira o valor da retirada e o Pix na conta da loja antes de registrar o valor recebido.':modalidade.value==='irregular'?'Informe a ocorrência. Se ainda não recebeu, deixe o valor recebido em zero para registrar a cobrança integral pendente.':'O preço vem do cadastro do produto. Se for ajustado nesta retirada, informe o motivo.';
   el('btn-salvar').textContent=beneficio?'Registrar e enviar para aprovação':pix?'Registrar Pix recebido':'Registrar retirada';
   document.querySelectorAll('#ret-itens input[id^=ret-preco-]').forEach(c=>{
-    const modo=pix?'etiqueta':modalidade.value;
+    const idx=c.id.replace('ret-preco-','');
+    const sem=el('ret-sem-'+idx),grupo=el('ret-sem-label-'+idx);
+    if(grupo)grupo.hidden=!beneficio||!el('ret-prodId-'+idx)?.value;
+    const modo=beneficio&&sem?.checked?'sem_beneficio':pix?'etiqueta':modalidade.value;
     if(c.dataset.modoPreco!==modo){
-      c.value=c.dataset[beneficio?'custo':'etiqueta']||'';
+      c.value=c.dataset[modo==='beneficio'?'custo':'etiqueta']||'';
       c.dataset.modoPreco=modo;
       if(c.value)c.dataset.precoPadrao=c.value;else delete c.dataset.precoPadrao;
     }
-    c.readOnly=!permissoesRet.editar||modo==='irregular'||c.dataset.precoPadrao===undefined;
+    c.readOnly=!permissoesRet.editar||modo==='irregular'||modo==='sem_beneficio'||c.dataset.precoPadrao===undefined;
   });
   calcTotalRet();
 }
@@ -77,6 +81,7 @@ async function carregarRetPolitica(){
       if(permissoesRet.aprovarDesconto&&p.status==='aguardando'&&!div){
         botoes.push('<button type="button" class="btn btn-s" onclick="abrirEdicaoRetPolitica('+Number(p.id)+')">Editar quantidades</button>',
           retPolBtn(p.id,'aprovar','Aprovar desconto'),retPolBtn(p.id,'recusar','Recusar desconto · informar motivo'));
+        if(p.pix_apos_aprovacao)botoes.push(retPolBtn(p.id,'aprovar_pix','Aprovar e confirmar Pix recebido'));
       }
       if(permissoesRet.pagamentos&&p.status==='cobrar_etiqueta')botoes.push(retPolBtn(p.id,'receber_etiqueta','Confirmar recebimento à vista'));
       if(proprio&&!p.ciencia_em&&!div&&['registrado','aprovado','pago_etiqueta'].includes(p.status))botoes.push(retPolBtn(p.id,'ciencia','Dar ciência'));
@@ -87,9 +92,10 @@ async function carregarRetPolitica(){
         '<p>Retirada em '+data(p.retirada_em)+' · Registrada por '+retPolEsc(p.gerente_nome)+' em '+data(p.criado_em)+'</p>'+
         '<ul style="margin:5px 0 5px 18px">'+p.itens.map(i=>{
           const unit=p.modalidade==='beneficio'&&['aguardando','aprovado'].includes(p.status)?i.beneficio:i.etiqueta;
-          return '<li>'+retPolEsc(i.descricao)+' · '+retPolEsc(i.qtd)+' × '+fmt.brl(unit)+' = '+fmt.brl(Math.round(i.qtd*unit*100)/100)+(i.ajuste_preco?' · Ajuste: '+fmt.brl(i.ajuste_preco.anterior)+' → '+fmt.brl(i.ajuste_preco.valor)+' ('+retPolEsc(i.ajuste_preco.motivo)+')':'')+'</li>';
+          return '<li>'+retPolEsc(i.descricao)+(i.sem_beneficio?' · Sem benefício':'')+' · '+retPolEsc(i.qtd)+' × '+fmt.brl(unit)+' = '+fmt.brl(Math.round(i.qtd*unit*100)/100)+(i.ajuste_preco?' · Ajuste: '+fmt.brl(i.ajuste_preco.anterior)+' → '+fmt.brl(i.ajuste_preco.valor)+' ('+retPolEsc(i.ajuste_preco.motivo)+')':'')+'</li>';
         }).join('')+'</ul>'+
         '<p>Etiqueta: <b>'+fmt.brl(p.total_etiqueta)+'</b>'+(p.modalidade==='beneficio'?' · Com benefício: <b>'+fmt.brl(p.total_beneficio)+'</b>':'')+'</p>'+
+        (p.pix_apos_aprovacao?'<p>'+(p.recebido_em?'Recebimento confirmado.':'Pix solicitado · confira o recebimento antes de dar baixa.')+'</p>':'')+
         (p.referencia?'<p>Autorização: '+retPolEsc(p.referencia)+'</p>':'')+
         (p.decidido_em?'<p>Decisão de '+retPolEsc(p.decisor_nome)+' em '+data(p.decidido_em)+(p.motivo_decisao?' · '+retPolEsc(p.motivo_decisao):'')+'</p>':'')+
         (p.editado_em?'<p>Corrigido em '+data(p.editado_em)+' · '+retPolEsc(p.motivo_edicao)+'</p>':'')+
@@ -119,6 +125,9 @@ async function acaoRetPolitica(id,acao,btn){
   if(['recusar','divergencia','resolver'].includes(acao)){
     dados.motivo=prompt(acao==='resolver'?'Descreva a tratativa da divergência:':acao==='recusar'?'Justifique a recusa. O produto será cobrado pelo preço de etiqueta:':'Informe o motivo:');
     if(!dados.motivo?.trim())return;
+  }else if(acao==='aprovar_pix'){
+    if(!confirm('Aprovar o desconto e confirmar que recebeu '+fmt.brl(p.total_beneficio)+' via Pix na conta da loja?'))return;
+    dados.valorRecebido=Number(p.total_beneficio);
   }else if(acao==='receber_etiqueta'){
     const forma=prompt('Confirme que recebeu '+fmt.brl(p.total_etiqueta)+' à vista. Informe: pix, dinheiro, debito, credito, transferencia ou outro.','pix');
     if(forma===null)return;
@@ -128,7 +137,7 @@ async function acaoRetPolitica(id,acao,btn){
   try{
     const d=await api.post('/api/retiradas/politica/'+id+'/'+acao,dados);
     if(!d.ok){toast(d.erro||'Não foi possível concluir a ação.');return;}
-    toast(acao==='aprovar'?'Desconto aprovado. Confira na lista de retiradas.':acao==='recusar'?'Recusa registrada. A cobrança pelo preço de etiqueta está pendente.':'Ação registrada.');await contextoRetPolitica().atualizar();
+    toast(acao==='aprovar_pix'?'Desconto aprovado e Pix registrado.':acao==='aprovar'?'Desconto aprovado. Confira na lista de retiradas.':acao==='recusar'?'Recusa registrada. A cobrança pelo preço de etiqueta está pendente.':'Ação registrada.');await contextoRetPolitica().atualizar();
   }finally{btn.disabled=false;}
 }
 function abrirEdicaoRetPolitica(id){
