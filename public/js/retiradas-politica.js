@@ -15,13 +15,20 @@ function retPoliticaFormulario(trocouModalidade){
   el('r-pagamento-ato').hidden=beneficio;
   el('r-forma-agora-campo').hidden=pix;
   el('r-preencher-minimo').hidden=pix;
+  el('r-pix-total').hidden=!pix;
   if(beneficio||trocouModalidade)el('r-pago-agora').value='0.00';
   el('r-regra-beneficio').textContent=beneficio
     ? 'Desconto sujeito à decisão do proprietário. Não receba antes da aprovação. Produtos especiais ou promocionais devem ser registrados separadamente pelo preço de etiqueta.'
-    : pix?'Compra pelo preço de etiqueta. Confira o Pix na conta da loja antes de registrar o valor recebido.':modalidade.value==='irregular'?'Informe a ocorrência. Se ainda não recebeu, deixe o valor recebido em zero para registrar a cobrança integral pendente.':'A cobrança usa o preço de venda cadastrado.';
+    : pix?'Confira o valor da retirada e o Pix na conta da loja antes de registrar o valor recebido.':modalidade.value==='irregular'?'Informe a ocorrência. Se ainda não recebeu, deixe o valor recebido em zero para registrar a cobrança integral pendente.':'O preço vem do cadastro do produto. Se for ajustado nesta retirada, informe o motivo.';
   el('btn-salvar').textContent=beneficio?'Registrar e enviar para aprovação':pix?'Registrar Pix recebido':'Registrar retirada';
   document.querySelectorAll('#ret-itens input[id^=ret-preco-]').forEach(c=>{
-    c.value=c.dataset[beneficio?'custo':'etiqueta']||'';
+    const modo=pix?'etiqueta':modalidade.value;
+    if(c.dataset.modoPreco!==modo){
+      c.value=c.dataset[beneficio?'custo':'etiqueta']||'';
+      c.dataset.modoPreco=modo;
+      if(c.value)c.dataset.precoPadrao=c.value;else delete c.dataset.precoPadrao;
+    }
+    c.readOnly=!permissoesRet.editar||modo==='irregular'||c.dataset.precoPadrao===undefined;
   });
   calcTotalRet();
 }
@@ -80,7 +87,7 @@ async function carregarRetPolitica(){
         '<p>Retirada em '+data(p.retirada_em)+' · Registrada por '+retPolEsc(p.gerente_nome)+' em '+data(p.criado_em)+'</p>'+
         '<ul style="margin:5px 0 5px 18px">'+p.itens.map(i=>{
           const unit=p.modalidade==='beneficio'&&['aguardando','aprovado'].includes(p.status)?i.beneficio:i.etiqueta;
-          return '<li>'+retPolEsc(i.descricao)+' · '+retPolEsc(i.qtd)+' × '+fmt.brl(unit)+' = '+fmt.brl(Math.round(i.qtd*unit*100)/100)+'</li>';
+          return '<li>'+retPolEsc(i.descricao)+' · '+retPolEsc(i.qtd)+' × '+fmt.brl(unit)+' = '+fmt.brl(Math.round(i.qtd*unit*100)/100)+(i.ajuste_preco?' · Ajuste: '+fmt.brl(i.ajuste_preco.anterior)+' → '+fmt.brl(i.ajuste_preco.valor)+' ('+retPolEsc(i.ajuste_preco.motivo)+')':'')+'</li>';
         }).join('')+'</ul>'+
         '<p>Etiqueta: <b>'+fmt.brl(p.total_etiqueta)+'</b>'+(p.modalidade==='beneficio'?' · Com benefício: <b>'+fmt.brl(p.total_beneficio)+'</b>':'')+'</p>'+
         (p.referencia?'<p>Autorização: '+retPolEsc(p.referencia)+'</p>':'')+

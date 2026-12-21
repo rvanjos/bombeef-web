@@ -289,12 +289,13 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
         <div class="fg"><label for="r-hora">Hora real da retirada</label><input id="r-hora" type="time" required></div>
         <div class="fg"><label for="r-modalidade">Condição da compra</label><select id="r-modalidade" onchange="retPoliticaFormulario(true)">
           <option value="beneficio">Com benefício — aprovação do proprietário</option>
-          <option value="pix_avista">Pix à vista — preço de etiqueta</option>
+          <option value="pix_avista">Pix à vista</option>
           <option value="etiqueta">Preço de etiqueta</option>
           <option value="irregular">Retirada irregular — etiqueta à vista</option>
         </select></div>
       </div>
-      <div class="fg"><button type="button" class="btn btn-s" onclick="usarAgoraRetirada()">Usar data e hora de agora</button></div>
+      <div class="fg"><button type="button" class="btn btn-s" onclick="usarAgoraRetirada()">Usar data e hora de agora</button>
+        <button type="button" class="btn btn-g" id="r-atalho-pix" hidden onclick="document.getElementById('r-modalidade').value='pix_avista';retPoliticaFormulario(true)">Pagar no Pix agora</button></div>
       <div class="fg"><label for="r-canal">Forma de autorização</label><select id="r-canal" onchange="retPoliticaFormulario()">
         <option value="loja">Autorização presencial no momento da retirada</option>
         <option value="whatsapp">Autorização prévia e expressa pelo WhatsApp</option>
@@ -342,10 +343,12 @@ select.flt{padding:8px 10px;border:1px solid var(--border);border-radius:8px;fon
             <div class="fg"><label>Valor recebido agora (R$)</label><input id="r-pago-agora" type="number" min="0" step="0.01" value="0.00" oninput="previewRetirada()"></div>
             <div class="fg" id="r-forma-agora-campo"><label>Forma do pagamento imediato</label><select id="r-forma-agora"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Cartão débito</option><option value="credito">Cartão crédito</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></div>
           </div>
+          <button type="button" class="btn btn-s" id="r-pix-total" hidden onclick="document.getElementById('r-pago-agora').value=retTotalAtual.toFixed(2);previewRetirada()">Preencher valor integral recebido</button>
           <button type="button" class="btn btn-s" id="r-preencher-minimo" onclick="preencherMinimoRetirada()">Preencher pagamento do excedente</button>
         </div>
         <div style="font-size:11px;margin-top:8px">O limite considera todas as dívidas em aberto e é liberado conforme os pagamentos. Informe apenas o valor efetivamente recebido.</div>
       </div>
+      <div class="fg" id="r-ajuste-preco" hidden><label for="r-motivo-preco">Motivo do ajuste de preço</label><input id="r-motivo-preco" maxlength="500"></div>
       <div class="fg"><label>Observação</label><textarea id="r-obs" rows="2" placeholder="Opcional — vale para todos os itens"></textarea></div>
     </div>
     <p id="r-erro" role="alert" hidden style="margin:8px 16px;color:#991b1b;font-size:13px;overflow-wrap:anywhere"></p>
@@ -694,6 +697,8 @@ function abrirModal(){
   const condicao=document.getElementById('r-modalidade');
   condicao.value='beneficio';
   condicao.querySelector('[value=pix_avista]').disabled=!permissoesRet.pagamentos;
+  document.getElementById('r-atalho-pix').hidden=!permissoesRet.pagamentos;
+  document.getElementById('r-motivo-preco').value='';
   document.getElementById('r-canal').value='loja';
   document.getElementById('r-referencia').value='';
 
@@ -874,7 +879,7 @@ function addItemRet() {
     </div>
     <label><span class="ret-item-label">Quantidade</span><input id="ret-qtd-${idx}" aria-label="Quantidade" type="number" step="0.001" min="0.001" value="1"
       oninput="calcTotalRet()" style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center"></label>
-    <label><span class="ret-item-label">Preço unitário</span><input id="ret-preco-${idx}" aria-label="Preço unitário" readonly type="number" step="0.0001" min="0" placeholder="0,00"
+    <label><span class="ret-item-label">Preço unitário</span><input id="ret-preco-${idx}" aria-label="Preço unitário" oninput="calcTotalRet()" readonly type="number" step="0.0001" min="0" placeholder="0,00"
       style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right;font-family:monospace"></label>
     <span id="ret-total-${idx}" style="font-weight:600;color:var(--purple);font-variant-numeric:tabular-nums">—</span>
     <button type="button" class="ret-item-remove" aria-label="Remover produto" onclick="removerItemRet(${idx})" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:18px">×</button>`;
@@ -923,7 +928,11 @@ function selecionarProdRet(idx, p) {
   document.getElementById(`ret-prodId-${idx}`).value   = p.id||'';
   document.getElementById(`ret-cod-${idx}`).value      = p.codigo||'';
   document.getElementById(`ret-desc-${idx}`).value     = p.descricao||'';
-  document.getElementById(`ret-preco-${idx}`).value    = custo;
+  campo.value=custo;
+  const modo=document.getElementById('r-modalidade').value;
+  campo.dataset.modoPreco=modo==='pix_avista'?'etiqueta':modo;
+  campo.dataset.precoPadrao=custo;
+  campo.readOnly=!permissoesRet.editar||modo==='irregular';
   const ac = document.getElementById(`ret-ac-${idx}`);
   if(ac) ac.style.display='none';
   calcTotalRet();
@@ -947,6 +956,8 @@ function calcTotalRet() {
   });
   document.getElementById('r-total').textContent = fmt.brl(total);
   retTotalAtual=total;
+  document.getElementById('r-ajuste-preco').hidden=!Array.from(document.querySelectorAll('#ret-itens input[data-preco-padrao]'))
+    .some(c=>!c.readOnly&&Number(c.value)!==Number(c.dataset.precoPadrao));
   previewRetirada();
 }
 
@@ -967,17 +978,23 @@ async function salvar(){
     if(!descricao)continue;
     const produtoId=Number(document.getElementById(`ret-prodId-${idx}`)?.value);
     const qtd=Number(document.getElementById(`ret-qtd-${idx}`)?.value);
-    const precoUnitario=Number(document.getElementById(`ret-preco-${idx}`)?.value);
+    const campoPreco=document.getElementById(`ret-preco-${idx}`);
+    const precoUnitario=Number(campoPreco?.value);
     if(!Number.isSafeInteger(produtoId)||produtoId<=0){mostrarErroRetirada('Selecione na lista o produto: '+descricao+'.');return;}
     if(!Number.isFinite(qtd)||qtd<=0||qtd>999999||Math.abs(qtd*1000-Math.round(qtd*1000))>1e-6){
       mostrarErroRetirada('Confira a quantidade de '+descricao+'. Use até três casas decimais no peso (ex.: 1,922 kg).');return;
     }
-    itens.push({produtoId,descricao,qtd,precoUnitario});
+    const ajustado=permissoesRet.editar&&campoPreco?.dataset?.precoPadrao!==undefined&&!campoPreco.readOnly&&
+      precoUnitario!==Number(campoPreco.dataset.precoPadrao);
+    if(ajustado&&!(precoUnitario>0)){mostrarErroRetirada('Informe um preço maior que zero para '+descricao+'.');return;}
+    itens.push({produtoId,descricao,qtd,precoUnitario,...(ajustado?{precoAjustado:precoUnitario}:{})});
   }
   if (!itens.length){ toast('Adicione ao menos um produto'); return; }
 
   const modalidade=document.getElementById('r-modalidade').value;
   const pixIntegral=modalidade==='pix_avista';
+  const motivoPreco=document.getElementById('r-motivo-preco')?.value.trim();
+  if(itens.some(i=>i.precoAjustado!==undefined)&&!motivoPreco){mostrarErroRetirada('Informe o motivo do ajuste de preço.');return;}
   const valorPagoAgora=Number(document.getElementById('r-pago-agora').value||0);
   if(!Number.isFinite(valorPagoAgora)||valorPagoAgora<0){mostrarErroRetirada('Informe um pagamento válido.');return;}
   if(pixIntegral){
@@ -990,7 +1007,7 @@ async function salvar(){
   retSalvando=true; botao.disabled=true; botao.textContent='Salvando...';
   try {
     const d=await api.post('/api/retiradas',{
-      funcionarioId:Number(funcId),itens,dtRetirada:dt,observacao:obs,
+      funcionarioId:Number(funcId),itens,dtRetirada:dt,observacao:obs,motivoPreco,
       horaRetirada:hora,modalidade:pixIntegral?'etiqueta':modalidade,pixIntegral,
       canal:document.getElementById('r-canal').value,referencia:document.getElementById('r-referencia').value,
       valorPagoAgora,formaPagamento:pixIntegral?'pix':document.getElementById('r-forma-agora').value
@@ -1292,7 +1309,7 @@ window.abrirRelatorio = async function abrirRelatorio(){
   });
 })();
 </script>
-<script src="/js/retiradas-politica.js?v=retiradas-mobile"></script>
+<script src="/js/retiradas-politica.js?v=pix-ajuste-preco"></script>
 <script src="/js/retiradas-termo.js?v=20261006-1200"></script>
 </body>
 </html>
