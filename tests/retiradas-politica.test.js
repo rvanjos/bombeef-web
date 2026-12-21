@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const {acesso,teto,validarBeneficio,registrarComPolitica,decidirPolitica}=require('../lib/retiradas-politica');
-const gerente={id:11,lojaId:1,perfil:'gerente_operacional',permissoes:{retiradas_lancar_equipe:true,retiradas_pagamentos:true}};
+const gerente={id:11,lojaId:1,perfil:'gerente_operacional',permissoes:{retiradas_lancar_equipe:true,retiradas_pagamentos:true,retiradas_editar:true}};
 const admin={id:12,lojaId:1,perfil:'admin'};
 test('somente administrador e gerente autorizada lançam; aprovação continua reservada ao administrador',async()=>{
   for(const perfil of ['gestor','operador','caixa','contabil']){
@@ -118,10 +118,17 @@ test('Pix integral grava retirada e pagamento na mesma loja, sem mexer no saldo 
   await assert.rejects(registrarComPolitica(db,{...req,podeRetirada:()=>false},{...body,valorPagoAgora:31.80}),{status:403});
   await assert.rejects(registrarComPolitica(db,req,{...body,modalidade:'beneficio',valorPagoAgora:15.90}),{status:400});
   assert.equal(writes.length,0);
-  const result=await registrarComPolitica(db,req,{...body,valorPagoAgora:31.80});
-  assert.equal(result.valor_pago,31.80);
+  const ajustado={...body,itens:[{produtoId:7,qtd:1,precoAjustado:30}],valorPagoAgora:30,motivoPreco:'Valor conferido no PDV'};
+  const semEditar={...gerente,permissoes:{...gerente.permissoes,retiradas_editar:false}};
+  await assert.rejects(registrarComPolitica(db,{...req,user:semEditar},ajustado),{status:403});
+  await assert.rejects(registrarComPolitica(db,req,{...ajustado,motivoPreco:''}),{status:400});
+  await assert.rejects(registrarComPolitica(db,req,{...ajustado,valorPagoAgora:31.80}),{status:422});
+  assert.equal(writes.length,0);
+  const result=await registrarComPolitica(db,req,ajustado);
+  assert.deepEqual(JSON.parse(writes[0][1][11])[0].ajuste_preco,{anterior:31.80,valor:30,motivo:'Valor conferido no PDV',usuario_id:11});
+  assert.equal(result.valor_pago,30);
   assert.equal(result.saldo_aberto,120);
-  assert.deepEqual(writes[1][1],[1,'2026-12-19',31.80,'pix','Pagamento no ato da retirada',11,1]);
+  assert.deepEqual(writes[1][1],[1,'2026-12-19',30,'pix','Pagamento no ato da retirada',11,1]);
   assert.deepEqual(writes[2][1].slice(12,15),[1,0,'pago']);
-  assert.deepEqual(writes[3][1],[43,44,31.80,1]);
+  assert.deepEqual(writes[3][1],[43,44,30,1]);
 });
