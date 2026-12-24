@@ -95,3 +95,5 @@ test('entrada avulsa acumula saldo, preserva conferência e isola lojas',async()
   a.equal(saida.detalhes.saldoAtual,30000);
   a.equal(eventos.filter(x=>x.tipo==='entrada_escritorio').length,1);
 });
+
+test('contagem assistida valida total e preserva denominações',async()=>{const {lan}=fixture();await lan(operador,'abertura',10000);const denominacoes=Object.fromEntries([20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1].map(d=>[d,0]));denominacoes[5000]=2;await a.rejects(lan(operador,'contagem',9999,{liquido:0,denominacoes}),{status:400});const c=await lan(operador,'contagem',10000,{liquido:0,denominacoes});a.deepEqual(c.detalhes.denominacoes,denominacoes);});
