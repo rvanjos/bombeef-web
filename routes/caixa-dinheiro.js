@@ -22,7 +22,7 @@ function centavos(v,min=0){
 }
 function texto(v,max=400){return typeof v==='string'?v.trim().slice(0,max):'';}
 const escritorio=u=>['admin','gerente_operacional'].includes(u.perfil);
-const tiposEscritorio=['inicio_escritorio','recebimento','saida_escritorio','conferencia_escritorio','config'];
+const tiposEscritorio=['inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio','conferencia_escritorio','config'];
 const tiposCaixa=['abertura','ajuste_troco','contagem','sangria','fechamento'];
 const retroativo=(u,dia,atual)=>u.perfil==='admin'&&atual.startsWith('2026-12-')&&dia.startsWith('2026-12-')&&dia<atual;
 
@@ -42,11 +42,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS caixa_dinheiro_inicio ON caixa_dinheiro_evento
 ALTER TABLE caixa_dinheiro_eventos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE caixa_dinheiro_eventos FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
- IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='caixa_dinheiro_eventos'::regclass AND conname='caixa_dinheiro_eventos_tipo_v2') THEN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='caixa_dinheiro_eventos'::regclass AND conname IN ('caixa_dinheiro_eventos_tipo_v2','caixa_dinheiro_eventos_tipo_v3')) THEN
    ALTER TABLE caixa_dinheiro_eventos ADD CONSTRAINT caixa_dinheiro_eventos_tipo_v2
      CHECK (tipo IN ('abertura','ajuste_troco','contagem','sangria','recebimento','fechamento','inicio_escritorio','saida_escritorio','conferencia_escritorio','config'));
    ALTER TABLE caixa_dinheiro_eventos DROP CONSTRAINT IF EXISTS caixa_dinheiro_eventos_tipo_check;
  END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='caixa_dinheiro_eventos'::regclass AND conname='caixa_dinheiro_eventos_tipo_v3') THEN
+   ALTER TABLE caixa_dinheiro_eventos ADD CONSTRAINT caixa_dinheiro_eventos_tipo_v3 CHECK (tipo IN ('abertura','ajuste_troco','contagem','sangria','recebimento','fechamento','inicio_escritorio','entrada_escritorio','saida_escritorio','conferencia_escritorio','config'));
+ END IF;
+ ALTER TABLE caixa_dinheiro_eventos DROP CONSTRAINT IF EXISTS caixa_dinheiro_eventos_tipo_v2;
  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='caixa_dinheiro_eventos' AND policyname='caixa_dinheiro_loja') THEN
  CREATE POLICY caixa_dinheiro_loja ON caixa_dinheiro_eventos
  USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int)
@@ -56,7 +60,7 @@ END $$;
 `;
 const saldoSQL=`SELECT COALESCE(SUM(CASE WHEN tipo='saida_escritorio' THEN -valor ELSE valor END),0) AS saldo,
   COUNT(*) FILTER(WHERE tipo='inicio_escritorio') AS inicializado
-  FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo IN ('inicio_escritorio','recebimento','saida_escritorio')`;
+  FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo IN ('inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio')`;
 const pendSQL=`FROM caixa_dinheiro_eventos s
  LEFT JOIN caixa_dinheiro_eventos e ON e.loja_id=s.loja_id AND e.origem_id=s.id AND e.tipo='recebimento'
  LEFT JOIN usuarios u ON u.id=s.usuario_id LEFT JOIN usuarios v ON v.id=e.usuario_id
@@ -158,6 +162,16 @@ async function registrar(pool,u,b){
         if(linha.recebido)throw erro(409,'A chegada desta sangria já foi conferida.');
         detalhes.diferenca=valor-linha.valor;
         if(detalhes.diferenca!==0&&!detalhes.observacao)throw erro(400,'Explique a diferença entre a saída e o valor contado no escritório.');
+      }
+      if(tipo==='entrada_escritorio'){
+        centavos(valor,1);
+        detalhes.motivo=texto(b.motivo,180);
+        if(!detalhes.motivo)throw erro(400,'Informe a origem do dinheiro recebido.');
+        detalhes.referencia=texto(b.referencia,120);
+      }
+      if(['inicio_escritorio','entrada_escritorio','recebimento','saida_escritorio'].includes(tipo)){
+        detalhes.saldoAnterior=Number(s.saldo);
+        detalhes.saldoAtual=detalhes.saldoAnterior+(tipo==='saida_escritorio'?-valor:valor);
       }
       if(tipo==='saida_escritorio'){
         centavos(valor,1);

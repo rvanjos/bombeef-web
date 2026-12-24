@@ -12,7 +12,7 @@ function fixture(){
     if(q.includes("tipo IN ('abertura','ajuste_troco','sangria','fechamento')"))return {rows:loja.filter(e=>e.dia===p[1]).reverse().map(e=>({...e,origem_id:e.origem}))};
     if(q.includes("lower(detalhes->>'referencia')"))return {rows:loja.filter(e=>e.dia===p[1]&&e.detalhes.referencia===p[2])};
     if(q.includes("AS inicializado"))return {rows:[{inicializado:loja.filter(e=>e.tipo==='inicio_escritorio').length,
-      saldo:loja.reduce((s,e)=>s+(['inicio_escritorio','recebimento'].includes(e.tipo)?e.valor:e.tipo==='saida_escritorio'?-e.valor:0),0)}]};
+      saldo:loja.reduce((s,e)=>s+(['inicio_escritorio','recebimento','entrada_escritorio'].includes(e.tipo)?e.valor:e.tipo==='saida_escritorio'?-e.valor:0),0)}]};
     if(q.includes('s.id=$2'))return {rows:loja.filter(e=>e.tipo==='sangria'&&e.id===p[1]).map(e=>({...e,recebido:loja.find(x=>x.origem===e.id)?.id}))};
     if(q.includes('INSERT INTO caixa_dinheiro')){
       const e={id:eventos.length+1,loja_id:p[0],dia:p[1],tipo:p[2],valor:p[3],usuario_id:p[4],origem:p[5],chave:p[6],detalhes:JSON.parse(p[7])};
@@ -74,4 +74,24 @@ test('só admin pode lançar e corrigir troco anterior de dezembro durante a jan
   await a.rejects(lan(admin,'ajuste_troco',11890,{...pass,alvo:'abertura',valorAnterior:11850}),{status:403});
   await a.rejects(lan(admin,'abertura',11800,{...pass,dia:'2026-12-30'}),{status:400});
   a.equal(eventos.length,4);
+});
+
+test('entrada avulsa acumula saldo, preserva conferência e isola lojas',async()=>{
+  const {lan,eventos}=fixture();
+  await lan(gerente,'inicio_escritorio',500);
+  await lan({...gerente,lojaId:2},'inicio_escritorio',100);
+  await a.rejects(lan(operador,'entrada_escritorio',30000,{motivo:'Fechamento'}),{status:403});
+  await a.rejects(lan(gerente,'entrada_escritorio',0,{motivo:'Fechamento'}),{status:400});
+  await a.rejects(lan(gerente,'entrada_escritorio',30000),{status:400});
+  const chave='aabbccdd-1234-4567-8888-aabbccddeeff';
+  const e=await lan(gerente,'entrada_escritorio',30000,{motivo:'Fechamento',chave});
+  a.equal(e.detalhes.saldoAnterior,500);a.equal(e.detalhes.saldoAtual,30500);
+  a.deepEqual(await lan(gerente,'entrada_escritorio',30000,{motivo:'Fechamento',chave}),{id:e.id,repetido:true});
+  const c=await lan(gerente,'conferencia_escritorio',30500);
+  a.equal(c.detalhes.diferenca,0);
+  const outra=await lan({...gerente,lojaId:2},'conferencia_escritorio',100);
+  a.equal(outra.detalhes.diferenca,0);
+  const saida=await lan(gerente,'saida_escritorio',500,{destino:'Banco',motivo:'Depósito',retiradoPor:'Gerente'});
+  a.equal(saida.detalhes.saldoAtual,30000);
+  a.equal(eventos.filter(x=>x.tipo==='entrada_escritorio').length,1);
 });

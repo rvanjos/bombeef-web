@@ -7,7 +7,7 @@
   const hora=v=>new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
   const data=v=>v.split('-').reverse().join('/');
   const nomes={abertura:'Abertura',ajuste_troco:'Ajuste de troco',contagem:'Contagem',sangria:'Sangria',recebimento:'Recebimento no escritório',
-    fechamento:'Fechamento',inicio_escritorio:'Saldo inicial do escritório',saida_escritorio:'Saída do escritório',
+    fechamento:'Fechamento',inicio_escritorio:'Saldo inicial do escritório',entrada_escritorio:'Entrada no escritório',saida_escritorio:'Saída do escritório',
     conferencia_escritorio:'Conferência do escritório',config:'Limites da loja'};
   let estado,sequencia=0,acao,origem,enviando=false,tentativa;
   const criar=(tag,texto,classe)=>{const e=document.createElement(tag);e.textContent=texto;if(classe)e.className=classe;return e;};
@@ -19,6 +19,7 @@
     const f=d.detalhes||{};
     par(e,(nomes[d.tipo]||d.tipo)+' · '+dinheiro(d.valor),'');
     par(e,d.nome+' · '+hora(d.criado_em)+(d.origem_id?' · Sangria #'+d.origem_id:''),'muted');
+    if(f.saldoAnterior!==undefined)par(e,'Saldo anterior: '+dinheiro(f.saldoAnterior)+' · Novo saldo: '+dinheiro(f.saldoAtual),'muted');
     if(f.esperado!==undefined)par(e,'Esperado: '+dinheiro(f.esperado)+' · Diferença: '+dinheiro(f.diferenca),f.diferenca?'alerta':'ok');
     if(d.tipo==='ajuste_troco')par(e,'Troco de '+f.alvo+': '+dinheiro(f.anterior)+' → '+dinheiro(d.valor));
     if(f.troco!==undefined)par(e,'Troco reservado: '+dinheiro(f.troco));
@@ -92,7 +93,7 @@
       par($('escritorio-resumo'),iniciado?'Saldo atual registrado: '+dinheiro(estado.saldo.saldo):'Informe o dinheiro que já existe no escritório para começar.');
       if(atual){
         if(!iniciado)add('escritorio-acoes','Registrar saldo inicial','inicio_escritorio');
-        if(iniciado){add('escritorio-acoes','Registrar saída','saida_escritorio');add('escritorio-acoes','Conferir escritório','conferencia_escritorio');}
+        if(iniciado){add('escritorio-acoes','Registrar entrada','entrada_escritorio');add('escritorio-acoes','Registrar saída','saida_escritorio');add('escritorio-acoes','Conferir escritório','conferencia_escritorio');}
         botao($('escritorio-acoes'),config?'Alterar limites':'Configurar limites',()=>abrir('config'));
       }
     }
@@ -132,11 +133,12 @@
     acao=tipo;origem=s;tentativa=null;$('campos').replaceChildren();$('erro-form').hidden=true;
     $('titulo-modal').textContent=nomes[tipo];
     $('ajuda').textContent=tipo==='ajuste_troco'?'Valor atual: '+dinheiro(s.valor)+'. O registro original ficará no histórico.':tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
+      tipo==='entrada_escritorio'?'Saldo atual: '+dinheiro(estado.saldo.saldo)+'. Informe apenas o dinheiro novo recebido, sem repetir sangrias já registradas.':tipo==='conferencia_escritorio'?'Conte todo o dinheiro existente. Esta operação não altera o saldo.':
       tipo==='sangria'?'Para notas de R$ 100 ou R$ 200, informe o valor total retirado e selecione Notas altas. O escritório confirma a chegada.':
       ['contagem','fechamento'].includes(tipo)?'Informe os valores acumulados do dia no PDV. As sangrias registradas aqui serão subtraídas pelo sistema.':'';
     const rotulos={ajuste_troco:'Novo valor do troco (R$)',abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
       fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
-      inicio_escritorio:'Dinheiro já existente no escritório (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
+      inicio_escritorio:'Dinheiro já existente no escritório (R$)',entrada_escritorio:'Valor recebido (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
     campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
     if(['contagem','fechamento'].includes(tipo)){
       campo('liquido','Movimento líquido em dinheiro do PDV, sem sangrias (R$)');
@@ -146,6 +148,12 @@
     if(tipo==='sangria'){
       campo('referencia','Referência da sangria no PDV (número ou caixa + horário)',{tipo:'texto'});
       campo('motivo','Motivo',{tipo:'lista',opcoes:['Limite atingido','Notas altas','Outro']});
+    }
+    if(tipo==='entrada_escritorio'){
+      campo('motivo','Origem do dinheiro (ex.: fechamento de 23/12)',{tipo:'texto'});
+      campo('referencia','Referência ou comprovante (opcional)',{tipo:'texto',opcional:true});
+      const resumo=criar('p','Novo saldo: '+dinheiro(estado.saldo.saldo),'ok');$('campos').append(resumo);
+      $('campos').querySelector('[name=valor]').addEventListener('input',e=>{try{resumo.textContent='Novo saldo: '+dinheiro(Number(estado.saldo.saldo)+parse(e.target.value));}catch{resumo.textContent='Informe o valor recebido.';}});
     }
     if(tipo==='saida_escritorio'){
       campo('retiradoPor','Quem retirou o dinheiro',{tipo:'texto'});
