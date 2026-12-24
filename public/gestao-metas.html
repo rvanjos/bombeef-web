@@ -98,6 +98,8 @@ tr:hover td{background:#fdf9f7;}
 .info-banner{padding:9px 12px;margin-bottom:14px}
 @media(max-width:900px){.kpi-row{grid-template-columns:repeat(2,1fr)}.content{padding:12px}.form-grid{grid-template-columns:1fr 1fr}.tbl-wrap{max-height:calc(100vh - 270px)}}
 @media(max-width:650px){.page-tools{align-items:flex-start}.page-tools .btn{padding:8px 11px}.form-grid{grid-template-columns:1fr}.kpi-row{grid-template-columns:1fr 1fr}.content{padding:10px}.tbl-wrap{max-height:none}.table-help,.meta-cols-btn{display:none}}
+ 
+.kpi{border-left:1px solid #e5e7eb;border-radius:14px;padding:18px;min-width:0}.kpi-val{font-size:clamp(15px,2vw,25px);font-family:inherit;letter-spacing:-.6px}.kpi-label{font-size:11px}.page-tools h2{font-size:23px}.meta-charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px}.meta-chart{background:white;border:1px solid #e5e7eb;border-radius:14px;padding:16px;min-width:0}.meta-chart h3{font-size:15px;margin-bottom:8px}.meta-chart svg{width:100%;height:auto;display:block}.meta-chart p{font-size:12px;color:var(--muted)}.meta-filter{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0}.meta-filter select{padding:8px;border:1px solid var(--border);border-radius:8px;background:white;font:inherit}.tbl-wrap{max-height:none}.card{border-radius:14px}.meta-secondary{font-size:12px;color:var(--muted);margin:0 0 14px}.meta-secondary summary{cursor:pointer}.meta-secondary p{padding:8px 0}.meta-cols-btn{display:inline-block}@media(max-width:750px){.meta-charts{grid-template-columns:1fr}.kpi{padding:12px}.page-tools h2{font-size:19px}}
 </style>
 <link rel="stylesheet" href="/css/bb-periodo.css?v=1"></head>
 <body>
@@ -111,7 +113,7 @@ tr:hover td{background:#fdf9f7;}
 <div class="content">
 
   <div class="page-tools">
-    <div><h2>Metas mensais</h2><p>Planeje o resultado e acompanhe o realizado em uma única tela.</p></div>
+    <div><h2>Metas e desempenho</h2><p>Planeje o resultado e acompanhe o realizado em uma única tela.</p></div>
     <button class="btn btn-p" onclick="abrirForm()">+ Nova Meta</button>
   </div>
 
@@ -119,8 +121,10 @@ tr:hover td{background:#fdf9f7;}
   <!-- KPIs do mês atual -->
   <div class="kpi-row" id="kpis-mes"></div>
 
+  <div class="meta-filter"><label for="meta-ano">Ano do histórico</label><select id="meta-ano" onchange="renderHistorico()"></select><span id="meta-anual" class="hint"></span></div>
+  <div class="meta-charts"><section class="meta-chart"><h3>Meta × realizado</h3><div id="meta-grafico"></div><p> Cinza: meta · Bordô: realizado</p></section><section class="meta-chart"><h3>Atingimento mensal</h3><div id="meta-pct"></div><p>Linha tracejada: 100% da meta</p></section></div>
   <!-- Banner informativo -->
-  <div class="info-banner">
+  <details class="meta-secondary"><summary>Sobre as metas e integrações</summary><div class="info-banner">
     <span style="font-size:16px;flex-shrink:0">ℹ️</span>
     <div>
       <strong>Fonte única de verdade.</strong> Todas as metas cadastradas aqui são consumidas por Dashboard, Hub Operacional, DRE e Perdas.
@@ -128,6 +132,7 @@ tr:hover td{background:#fdf9f7;}
     </div>
   </div>
 
+  </details>
   <!-- Formulário -->
   <div class="meta-overlay" id="form-overlay" onclick="if(event.target===this)fecharForm()">
   <div class="card" id="form-card">
@@ -219,34 +224,21 @@ async function carregarKPIs() {
   ]);
   const m = dMeta?.data || {};
   const k = dKpis?.data || {};
-  const fatReal = k.faturamentoReal || 0;
-  const fatMeta = k.faturamentoMeta || m.faturamento_meta || 0;
+  const fatReal = Number(k.faturamentoReal) || 0;
+  const fatMeta = Number(k.faturamentoMeta || m.faturamento_meta) || 0;
   const pct = fatMeta > 0 ? Math.round(fatReal / fatMeta * 100) : 0;
   const clr = pct >= 100 ? 'verde' : pct >= 70 ? 'amber' : 'azul';
 
-  document.getElementById('kpis-mes').innerHTML = `
-    <div class="kpi ${clr}">
-      <div class="kpi-label">Meta Faturamento — ${mes}</div>
-      <div class="kpi-val">${fmt.brl(fatMeta)}</div>
-      <div class="kpi-sub">${pct > 0 ? pct+'% atingido · '+fmt.brl(fatReal)+' realizado' : 'Sem faturamento importado'}</div>
-    </div>
-    <div class="kpi amber">
-      <div class="kpi-label">Meta de Perdas</div>
-      <div class="kpi-val">${(parseFloat(m.meta_perda_pct) || 2).toFixed(1)}%</div>
-      <div class="kpi-sub">${fatMeta > 0 ? 'R$ '+fmt.brl(fatMeta*(parseFloat(m.meta_perda_pct)||2)/100)+' máximo' : 'do faturamento'}</div>
-    </div>
-    <div class="kpi roxo">
-      <div class="kpi-label">Teto de Retiradas</div>
-      <div class="kpi-val">${m.meta_retiradas > 0 ? fmt.brl(m.meta_retiradas) : '—'}</div>
-      <div class="kpi-sub">${m.meta_retiradas > 0 ? 'teto mensal' : 'não definido'}</div>
-    </div>
-    <div class="kpi azul">
-      <div class="kpi-label">Meta diária (estimada)</div>
-      <div class="kpi-val">${fatMeta > 0 ? fmt.brl(fatMeta/26) : '—'}</div>
-      <div class="kpi-sub">meta_mensal ÷ 26 dias úteis</div>
-    </div>`;
+  const percentual = fatMeta > 0 ? fatReal/fatMeta*100 : 0;
+  document.getElementById('kpis-mes').innerHTML = [
+    ['Meta mensal — '+mes,fmt.brl(fatMeta),'Planejado'],
+    ['Faturamento realizado',fmt.brl(fatReal),'Dias já importados'],
+    ['Falta para a meta',fmt.brl(Math.max(0,fatMeta-fatReal)),fatReal>fatMeta?'Meta superada':'Saldo a realizar'],
+    ['Atingimento',fatMeta>0?percentual.toLocaleString('pt-BR',{maximumFractionDigits:2})+'%':'—',fatMeta>0?'<div class="barra-wrap" style="width:100%"><div class="barra-fill" style="background:var(--red);width:'+Math.min(100,Math.max(0,percentual))+'%"></div></div>':'Sem meta']
+  ].map(([label,val,sub])=>'<div class="kpi"><div class="kpi-label">'+label+'</div><div class="kpi-val">'+val+'</div><div class="kpi-sub">'+sub+'</div></div>').join('');
 }
 
+let metasHistorico=[], fatPorMes={};
 async function carregarHistorico() {
   const d = await api.get('/api/config/metas');
   const tbody = document.getElementById('tbody-metas');
@@ -256,21 +248,32 @@ async function carregarHistorico() {
   }
 
   const dFat = await api.get('/api/faturamento/resumo').catch(()=>({ok:false}));
-  const fatPorMes = {};
+  fatPorMes = {};
   if (dFat.ok) dFat.data.forEach(m => { fatPorMes[m.mes] = parseFloat(m.fat_bruto||0); });
 
-  tbody.innerHTML = d.data.map(m => {
-    const fatReal = fatPorMes[m.mes] || parseFloat(m.faturamento_real||0);
+  metasHistorico=d.data;
+  const sel=document.getElementById('meta-ano'), anterior=sel.value;
+  const anos=[...new Set(d.data.map(m=>String(m.mes).split('/')[1]).filter(y=>/^\d{4}$/.test(y)))].sort().reverse();
+  sel.replaceChildren(...anos.map(y=>new Option(y,y)));
+  if(anos.includes(anterior))sel.value=anterior;
+  renderHistorico();
+}
+function renderHistorico(){
+  const tbody=document.getElementById('tbody-metas'),ano=document.getElementById('meta-ano').value;
+  const linhas=metasHistorico.filter(m=>String(m.mes).endsWith('/'+ano));
+  renderGraficos(linhas);
+  tbody.innerHTML = linhas.map(m => {
+    const fatReal = fatPorMes[m.mes] ?? parseFloat(m.faturamento_real||0);
     const meta = parseFloat(m.faturamento_meta||0);
-    const pct = meta > 0 ? Math.min(Math.round(fatReal/meta*100),100) : 0;
+    const pct = meta > 0 ? fatReal/meta*100 : 0;
     const badgeCls = meta === 0 ? 'badge-empty' : pct >= 100 ? 'badge-ok' : pct >= 70 ? 'badge-warn' : 'badge-danger';
     const barCor = pct >= 100 ? 'var(--green)' : pct >= 70 ? '#d97706' : 'var(--red-l)';
     return `<tr>
       <td style="font-weight:600">${m.mes}</td>
       <td class="right" style="font-family:'DM Mono',monospace">${meta > 0 ? fmt.brl(meta) : '<span style="color:var(--muted)">—</span>'}</td>
       <td class="right" style="font-family:'DM Mono',monospace;color:${fatReal>0?'var(--green)':'var(--muted)'}">${fatReal > 0 ? fmt.brl(fatReal) : '—'}</td>
-      <td class="right"><span class="badge ${badgeCls}">${meta > 0 ? pct+'%' : '—'}</span></td>
-      <td><div class="barra-wrap"><div class="barra-fill" style="width:${pct}%;background:${barCor}"></div></div></td>
+      <td class="right"><span class="badge ${badgeCls}">${meta > 0 ? pct.toLocaleString('pt-BR',{maximumFractionDigits:2})+'%' : '—'}</span></td>
+      <td><div class="barra-wrap"><div class="barra-fill" style="width:${Math.max(0,Math.min(100,pct))}%;background:${barCor}"></div></div></td>
       <td class="right" style="color:var(--muted);font-size:12px">${(parseFloat(m.meta_perda_pct)||2).toFixed(1)}%</td>
       <td class="right" style="color:var(--muted);font-size:12px">${m.meta_retiradas > 0 ? fmt.brl(m.meta_retiradas) : '—'}</td>
       <td style="color:var(--muted);font-size:12px">${m.observacao||'—'}</td>
@@ -282,6 +285,20 @@ async function carregarHistorico() {
   }).join('');
 }
 
+function renderGraficos(linhas){
+  const dados=linhas.slice().sort((a,b)=>a.mes.localeCompare(b.mes)).map(m=>({mes:m.mes.slice(0,2),meta:Number(m.faturamento_meta)||0,real:Number(fatPorMes[m.mes]??m.faturamento_real)||0}));
+  const total=dados.reduce((s,d)=>s+d.meta,0),real=dados.reduce((s,d)=>s+d.real,0);
+  document.getElementById('meta-anual').textContent='Metas cadastradas: '+fmt.brl(total)+' · Realizado: '+fmt.brl(real)+' · '+dados.filter(d=>d.meta>0&&d.real>=d.meta).length+' metas atingidas';
+  const max=Math.max(1,...dados.flatMap(d=>[d.meta,d.real])),step=460/Math.max(1,dados.length),pctMax=Math.max(100,...dados.map(d=>d.meta>0?d.real/d.meta*100:0));
+  const svg=(body,label)=>'<svg viewBox="0 0 520 210" role="img" aria-label="'+label+'">'+body+'</svg>';
+  const grid=(lim,pct)=>[0,.25,.5,.75,1].map(v=>'<line x1="48" x2="510" y1="'+(178-v*150)+'" y2="'+(178-v*150)+'" stroke="#e5e7eb"/><text x="42" y="'+(182-v*150)+'" text-anchor="end" font-size="10" fill="#7a7068">'+(pct?Math.round(v*lim)+'%':Math.round(v*lim/1000)+'k')+'</text>').join('');
+  const labels=dados.map((d,i)=>'<text x="'+(48+(i+.5)*step)+'" y="198" text-anchor="middle" font-size="11" fill="#7a7068">'+Number(d.mes)+'</text>').join('');
+  const bars=dados.map((d,i)=>[d.meta,d.real].map((v,j)=>'<rect x="'+(48+i*step+step*.12+j*step*.37)+'" y="'+(178-v/max*150)+'" width="'+(step*.32)+'" height="'+(v/max*150)+'" rx="3" fill="'+(j?'#8b0000':'#cbd5e1')+'"><title>'+fmt.brl(v)+'</title></rect>').join('')).join('');
+  document.getElementById('meta-grafico').innerHTML=svg(grid(max,false)+bars+labels,'Meta e realizado por mês');
+  const pontos=dados.map((d,i)=>({x:48+(i+.5)*step,y:178-(d.meta>0?d.real/d.meta*100:0)/pctMax*150,p:d.meta>0?d.real/d.meta*100:0}));
+  const y=178-100/pctMax*150;
+  document.getElementById('meta-pct').innerHTML=svg(grid(pctMax,true)+'<line x1="48" x2="510" y1="'+y+'" y2="'+y+'" stroke="#15803d" stroke-dasharray="5 4"/><polyline fill="none" stroke="#8b0000" stroke-width="2.5" points="'+pontos.map(p=>p.x+','+p.y).join(' ')+'"/>'+pontos.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="4" fill="'+(p.p>=100?'#15803d':'#8b0000')+'"><title>'+p.p.toFixed(2)+'%</title></circle>').join('')+labels,'Percentual de atingimento por mês');
+}
 function abrirForm() {
   const hoje = new Date();
   document.getElementById('f-mes').value = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
@@ -341,7 +358,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')fecharForm()});
 
 window.metaColunas=(function(){
   const chave='bb_cols_tbl_metas';
-  const ocultas=()=>{try{return JSON.parse(localStorage.getItem(chave))||[]}catch(_){return[]}};
+  const ocultas=()=>{try{return JSON.parse(localStorage.getItem(chave))||[7,8]}catch(_){return[]}};
   function aplicar(){
     let estilo=document.getElementById('meta-cols-style');
     if(!estilo){estilo=document.createElement('style');estilo.id='meta-cols-style';document.head.appendChild(estilo)}
@@ -350,7 +367,7 @@ window.metaColunas=(function(){
     if(btn)btn.textContent=n?`⚙️ Colunas (${n} oculta${n>1?'s':''})`:'⚙️ Colunas';
   }
   function alternar(n){const lista=ocultas(),i=lista.indexOf(n);if(i>=0)lista.splice(i,1);else lista.push(n);try{localStorage.setItem(chave,JSON.stringify(lista))}catch(_){}aplicar()}
-  function todas(){try{localStorage.removeItem(chave)}catch(_){}aplicar();abrir()}
+  function todas(){try{localStorage.setItem(chave,'[]')}catch(_){}aplicar();abrir()}
   function abrir(){
     document.querySelectorAll('.meta-cols-pop').forEach(e=>e.remove());
     const btn=document.getElementById('meta-cols-btn'),ths=[...document.querySelectorAll('#tbl-metas thead th')],off=ocultas();if(!btn)return;
