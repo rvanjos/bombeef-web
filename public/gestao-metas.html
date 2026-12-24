@@ -224,8 +224,8 @@ async function carregarKPIs() {
   ]);
   const m = dMeta?.data || {};
   const k = dKpis?.data || {};
-  const fatReal = k.faturamentoReal || 0;
-  const fatMeta = k.faturamentoMeta || m.faturamento_meta || 0;
+  const fatReal = Number(k.faturamentoReal) || 0;
+  const fatMeta = Number(k.faturamentoMeta || m.faturamento_meta) || 0;
   const pct = fatMeta > 0 ? Math.round(fatReal / fatMeta * 100) : 0;
   const clr = pct >= 100 ? 'verde' : pct >= 70 ? 'amber' : 'azul';
 
@@ -263,7 +263,7 @@ function renderHistorico(){
   const linhas=metasHistorico.filter(m=>String(m.mes).endsWith('/'+ano));
   renderGraficos(linhas);
   tbody.innerHTML = linhas.map(m => {
-    const fatReal = fatPorMes[m.mes] || parseFloat(m.faturamento_real||0);
+    const fatReal = fatPorMes[m.mes] ?? parseFloat(m.faturamento_real||0);
     const meta = parseFloat(m.faturamento_meta||0);
     const pct = meta > 0 ? fatReal/meta*100 : 0;
     const badgeCls = meta === 0 ? 'badge-empty' : pct >= 100 ? 'badge-ok' : pct >= 70 ? 'badge-warn' : 'badge-danger';
