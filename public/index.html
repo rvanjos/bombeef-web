@@ -1976,6 +1976,10 @@ async function carregarGerencial(mes) {
       </div>`).join('');
   }
 
+  if (pCards) {
+    const extras=[['k-resultado-sub','Margem líquida: '+(re.receitas>0?re.resultado/re.receitas*100:0).toFixed(1)+'%'],['k-fat-pct','Valor vencido: '+brl(bo.total_vencido||0)],['k-perdas-meta','Índice: '+Number(pe.pct_fat||0).toFixed(2)+'%']];
+    extras.forEach(([id,txt])=>{const node=$(id);if(!node)return;node.querySelector('.dash-extra')?.remove();const small=document.createElement('div');small.className='dash-extra';small.textContent=txt;node.appendChild(small);});
+  }
   // ── Gráfico 30 dias ──────────────────────────────────────────────────────
   const svgEl = $('dash-grafico-30d');
   if (svgEl && f.grafico_30d?.length) {
