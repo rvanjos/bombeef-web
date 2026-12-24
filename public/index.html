@@ -426,7 +426,29 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
 <!-- F1-01: Barramento de eventos — distribuição de eventos SSE para iframes -->
 <script src="js/bb-events.js"></script>
 <script src="js/rh-documentos-aviso.js?v=2"></script>
-</head>
+<style>
+#page-dashboard .dash-title{font-family:inherit;font-size:24px;font-weight:750;color:var(--text);letter-spacing:-.5px}
+#page-dashboard .dash-header{margin-bottom:14px}
+#page-dashboard .dash-block-title{font-size:16px;margin:20px 0 10px;font-weight:700}
+#page-dashboard .fat-hero,#page-dashboard .dash-card,#page-dashboard .kpi-card,#page-dashboard .dash-admin-card{border:1px solid var(--border);border-radius:14px;box-shadow:0 2px 8px #00000006;min-width:0}
+#page-dashboard .fat-hero{padding:20px;background:#fff}
+#page-dashboard .fat-hero-val{font-family:inherit;font-size:clamp(22px,3vw,32px);letter-spacing:-.7px}
+#page-dashboard .kpi-val,#page-dashboard .dac-value{font-family:inherit;font-size:clamp(16px,1.8vw,23px);white-space:normal;overflow-wrap:anywhere}
+#page-dashboard .kpi-label,#page-dashboard .dac-label{font-size:11px;letter-spacing:.2px;text-transform:none}
+#page-dashboard .kpi-row{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+#page-dashboard .dash-admin-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+#page-dashboard .dash-pendencias-admin{border:1px solid var(--border);border-radius:12px;box-shadow:none}
+#page-dashboard .dash-pend-card{min-height:48px}
+#page-dashboard .dash-pend-card[data-zero="true"]{opacity:.65}
+#page-dashboard #dash-alerta-ponto[data-central="true"]{display:none!important}
+#page-dashboard .dash-details{border:1px solid var(--border);border-radius:14px;background:#fff;padding:12px 16px;margin:14px 0}
+#page-dashboard .dash-details>summary{cursor:pointer;font-size:14px;font-weight:700;padding:5px 0}
+#page-dashboard .dash-details[open]>summary{margin-bottom:14px}
+#page-dashboard .dash-details .dash-row{margin-bottom:0!important}
+#page-dashboard .dash-details .dash-card{box-shadow:none}
+@media(max-width:700px){#page-dashboard .kpi-row,#page-dashboard .dash-admin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#page-dashboard .dash-details{padding:10px}#page-dashboard .dash-title{font-size:21px}#page-dashboard .kpi-card,#page-dashboard .dash-admin-card{padding:12px}#page-dashboard .fat-hero{padding:14px}}
+@media(max-width:360px){#page-dashboard .kpi-row,#page-dashboard .dash-admin-grid{grid-template-columns:1fr}}
+</style></head>
 <body>
 
 <!-- ── LOGIN ──────────────────────────────────────────────────────────────── -->
@@ -599,7 +621,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
       <!-- Header do Dashboard -->
       <div class="dash-header">
         <div>
-          <div class="dash-title">📈 Painel gerencial</div>
+          <div class="dash-title">Painel gerencial</div>
           <div id="dash-loja-ativa" class="dash-sub"></div><div class="dash-sub" id="dash-sub">Carregando dados...</div>
         </div>
         <div class="dash-mes-sel">
@@ -633,7 +655,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
         </div>
       </div>
 
-      <h2 class="dash-block-title">Resultado do mês</h2>
+      <h2 class="dash-block-title">Desempenho comercial</h2>
       <!-- ══ SEÇÃO 1: META + FATURAMENTO ══ -->
       <div class="fat-hero hidden" id="prog-fat">
         <div class="fat-hero-info">
@@ -650,6 +672,15 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
         <div class="fat-pct" id="prog-pct" style="color:var(--muted)">0%</div>
       </div>
 
+      <div class="dash-section-head">
+        <div><strong>Projeção e indicadores complementares</strong><small>Acompanhamento do mês selecionado</small></div>
+        <span id="dash-admin-fonte">Dados consolidados</span>
+      </div>
+      <div class="dash-admin-grid" id="dash-projecao-cards">
+        <div class="dash-admin-loading">Calculando indicadores gerenciais...</div>
+      </div>
+
+      <h2 class="dash-block-title">Financeiro e operação</h2>
       <!-- ══ SEÇÃO 2: KPIs FINANCEIROS (sem semáforo duplicado do Hub) ══ -->
       <div class="kpi-row" id="kpi-row-principal">
         <!-- Resultado DRE — principal KPI financeiro -->
@@ -694,16 +725,8 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
         <div style="display:none"><span id="k-vencidos"></span><span id="k-aberto"></span><span id="k-val-alerta"></span><span id="k-val-venc"></span></div>
       </div>
 
-      <div class="dash-section-head">
-        <div><strong>Visão administrativa</strong><small>Indicadores para decisão e acompanhamento do negócio</small></div>
-        <span id="dash-admin-fonte">Dados consolidados</span>
-      </div>
-      <div class="dash-admin-grid" id="dash-projecao-cards">
-        <div class="dash-admin-loading">Calculando indicadores gerenciais...</div>
-      </div>
-
       <!-- ══ LINHA 1: DRE Resumo + Boletos próximos ══ -->
-      <div class="dash-row" style="margin-bottom:14px" id="dash-dre-card">
+      <details class="dash-details"><summary>Detalhes financeiros · DRE e próximos vencimentos</summary><div class="dash-row" style="margin-bottom:14px" id="dash-dre-card">
         <!-- DRE simplificado -->
         <div class="dash-card">
           <div class="dash-card-title">📊 DRE — Resumo do Mês</div>
@@ -739,6 +762,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
         </div>
       </div>
 
+      </details><details class="dash-details"><summary>Detalhes operacionais · validade, cortes e equipe</summary>
       <!-- ══ LINHA 2: Validade + Perdas gauge + RH ══ -->
       <div class="dash-row operacional" style="margin-bottom:14px">
 
@@ -808,6 +832,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
 
       </div>
 
+      </details>
       <!-- IDs legados para compatibilidade com carregarKPIs() -->
       <!-- ══ SEÇÃO F2-10: PROJEÇÃO + GRÁFICO + TOP PRODUTOS ══ -->
       <div id="dash-gerencial" style="display:none">
@@ -815,7 +840,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
         <!-- Gráfico 30 dias -->
         <div style="background:#fff;border:1px solid var(--border);border-radius:11px;padding:14px 16px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.06)">
           <div style="font-size:10px;text-transform:uppercase;letter-spacing:.8px;font-weight:700;color:var(--muted);margin-bottom:10px">📈 Faturamento diário do mês selecionado</div>
-          <svg id="dash-grafico-30d" width="100%" height="120" viewBox="0 0 800 120" preserveAspectRatio="none"
+          <svg id="dash-grafico-30d" width="100%" height="170" viewBox="0 0 800 125" preserveAspectRatio="none"
                style="display:block;overflow:visible">
             <text x="400" y="65" text-anchor="middle" style="font-size:12px;fill:#9ca3af">Carregando...</text>
           </svg>
@@ -1942,7 +1967,7 @@ async function carregarGerencial(mes) {
       {icon:'📄',lbl:'Contas em aberto',val:brl(bo.total_aberto||0),sub:`${bo.vencidos||0} vencida(s) · ${bo.vence_7d||0} nos próximos 7 dias`,detail:`Valor vencido: ${brl(bo.total_vencido||0)}`,cor:(bo.vencidos||0)>0?'var(--red-l)':'var(--orange)'},
       {icon:'🗑️',lbl:'Índice de perdas',val:`${Number(pe.pct_fat||0).toFixed(2)}%`,sub:`${brl(pe.total_mes||0)} no mês`,detail:`Meta: ${Number(pe.meta_pct||0).toFixed(2)}% · ${pe.pct_fat<=pe.meta_pct?'Dentro do limite':'Acima do limite'}`,cor:pe.pct_fat<=pe.meta_pct?'var(--green)':'var(--red-l)'},
       {icon:'📦',lbl:'Estoque em risco',val:brl(riscoTotal),sub:`${va.vencidos||0} vencido(s) · ${va.alerta_7d||0} vencendo`,detail:`Ticket médio ${brl(f.ticket_medio||0)} · ${f.pessoas_mes||0} atendimentos`,cor:(va.vencidos||0)>0?'var(--red-l)':(va.alerta_7d||0)>0?'var(--orange)':'var(--green)'},
-    ].filter(c=>c.lbl!=='Resultado e margem'||['admin','financeiro','contabil'].includes(usuario?.perfil)).map(c => `
+    ].filter(c=>!['Resultado e margem','Contas em aberto','Índice de perdas'].includes(c.lbl)).map(c => `
       <div class="dash-admin-card" style="--admin-cor:${c.cor}">
         <div class="dac-head"><span class="dac-label">${c.lbl}</span><span class="dac-icon">${c.icon}</span></div>
         <div class="dac-value">${c.val}</div>
@@ -1951,11 +1976,15 @@ async function carregarGerencial(mes) {
       </div>`).join('');
   }
 
+  if (pCards) {
+    const extras=[['k-resultado-sub','Margem líquida: '+(re.receitas>0?re.resultado/re.receitas*100:0).toFixed(1)+'%'],['k-fat-pct','Valor vencido: '+brl(bo.total_vencido||0)],['k-perdas-meta','Índice: '+Number(pe.pct_fat||0).toFixed(2)+'%']];
+    extras.forEach(([id,txt])=>{const node=$(id);if(!node)return;node.querySelector('.dash-extra')?.remove();const small=document.createElement('div');small.className='dash-extra';small.textContent=txt;node.appendChild(small);});
+  }
   // ── Gráfico 30 dias ──────────────────────────────────────────────────────
   const svgEl = $('dash-grafico-30d');
   if (svgEl && f.grafico_30d?.length) {
     const pts = f.grafico_30d;
-    const maxV = Math.max(...pts.map(p => parseFloat(p.fat||0)), 1);
+    const maxV = Math.max(...pts.map(p => parseFloat(p.fat||0)), f.meta>0?f.meta/26:0, 1);
     const W = 800, H = 110, pad = 6, barW = Math.floor((W - pad*2) / pts.length) - 2;
     const metaDia = f.meta > 0 ? f.meta / 26 : 0;
     const metaY  = metaDia > 0 ? H - Math.round(metaDia/maxV*(H-10)) : -1;
@@ -1972,7 +2001,7 @@ async function carregarGerencial(mes) {
       const bH = v > 0 ? Math.max(3, Math.round(v/maxV*(H-10))) : 2;
       const x  = pad + i * ((W - pad*2) / pts.length);
       const y  = H - bH;
-      const cor = v >= (metaDia * 0.9) ? '#16a34a' : '#d97706';
+      const cor = '#8b0000';
       const dia = (p.data||'').slice(8,10);
       svgContent += `<rect x="${x+1}" y="${y}" width="${barW}" height="${bH}"
         rx="2" fill="${cor}" opacity="0.85">
@@ -2154,6 +2183,7 @@ async function carregarKPIs() {
         }
       }
       if(painelPend) painelPend.style.display='';
+      if(alertaPonto) alertaPonto.dataset.central=painelPend&&painelPend.style.display!=='none'?'true':'false';
     }
 
     const mesTxt = data.mes || mes;
