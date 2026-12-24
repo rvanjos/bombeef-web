@@ -8,6 +8,7 @@
 <script src="/js/api.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f4f0;color:#24201d;font:14px/1.5 Arial,sans-serif}main{max-width:1150px;margin:auto;padding:18px}h1,h2,p{margin:0 0 7px}h1{color:#8b0000}h2{font-size:18px}small,.muted{color:#655c54}.linha,.acoes{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.linha{justify-content:space-between}.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.card{background:#fff;border:1px solid #e4dcd6;border-radius:12px;padding:15px;margin:12px 0}.linha-registro{border-top:1px solid #eee5de;padding:10px 0;overflow-wrap:anywhere}.alerta,.falha{padding:9px 12px;border-radius:8px;margin:8px 0;background:#fff0d8;color:#714600}.falha{background:#ffecec;color:#8b0000}.ok{color:#17653d}.acoes{margin:9px 0}button,input,select,textarea{font:inherit;min-height:42px;border:1px solid #cfc4bb;border-radius:8px;background:#fff;color:inherit;padding:8px 10px}button{cursor:pointer;font-weight:700}button.principal{background:#8b0000;border-color:#8b0000;color:#fff}button:disabled{opacity:.6;cursor:wait}dialog{width:min(96%,540px);max-height:92dvh;border:1px solid #dfd4cb;border-radius:12px;color:inherit;padding:18px}dialog::backdrop{background:#0007}label.campo{display:grid;gap:4px;margin:10px 0}label.campo input,label.campo textarea,label.campo select{width:100%}[hidden]{display:none!important}@media(max-width:600px){main{padding:12px}input,select,textarea{font-size:16px}}
+.contagem-assistida{border:1px solid #e4dcd6;border-radius:10px;padding:10px;margin:10px 0}.contagem-assistida summary{cursor:pointer;font-weight:700}.grade-denominacoes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.grade-denominacoes .campo{margin:3px 0}.grade-denominacoes input{min-width:0}.contagem-assistida .ok{font-weight:700;margin-top:10px}
 </style>
 </head>
 <body>
@@ -35,6 +36,6 @@
     <div class="acoes"><button type="button" id="cancelar">Cancelar</button><button class="principal" id="salvar">Confirmar registro</button></div>
   </form>
 </dialog>
-<script src="/js/caixa-dinheiro.js?v=entrada-escritorio-v1"></script>
+<script src="/js/caixa-dinheiro.js?v=contagem-assistida-v2"></script>
 </body>
 </html>
