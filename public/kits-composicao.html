@@ -170,11 +170,14 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 #m-kit input[type="date"],#m-kit button{min-height:44px}
 #m-kit input[type="date"]{max-width:100%;font-size:16px!important}
 }
+</style><style>
+.kits-heading{background:#fff!important;color:var(--text);box-shadow:none!important;border-bottom:1px solid var(--border);gap:12px;flex-wrap:wrap}.kits-heading>div{margin-right:auto}.kits-heading>div span:last-child{color:var(--text)!important;font-family:inherit!important;font-size:21px!important}.kits-heading .btn{background:var(--red)!important;border:1px solid var(--red)!important;padding:9px 14px!important}.tabs{padding:8px 14px!important;gap:6px!important}.tabs .tab{border:0;border-radius:8px;margin:0;padding:10px 14px}.tabs .tab.active{background:#f9eaea;color:var(--red)}.body{max-width:none;padding:20px!important}.card{border-radius:14px;box-shadow:0 2px 8px #00000008}.toolbar{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px;gap:10px}.toolbar input,.toolbar select{border:1px solid var(--border);border-radius:8px;padding:8px;max-width:100%;font:inherit}.toolbar .search-w input{padding-left:30px}.tbl th{background:#f8f6f3;white-space:nowrap}.tbl td{padding:13px 12px}.tbl tr:hover td{background:#fcf7f7}.act{min-width:32px;min-height:32px;border-radius:8px}.kit-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.kit-summary .kc{border-left:1px solid var(--border);border-radius:14px;padding:16px;box-shadow:none}.kit-summary .kc-v{font-family:inherit;font-size:24px}.kit-summary .kc-l{font-size:11px}.kit-summary .kc small{color:var(--muted);font-size:11px}.kit-distribution{height:8px;display:flex;overflow:hidden;border-radius:8px;background:#eee;margin:8px 0 16px}.kit-distribution span{height:100%}.kits-desktop{padding:0}.kits-desktop .tbl{min-width:850px}.kit-status{display:inline-block;border-radius:7px;padding:5px 8px;background:#f7f4f0;white-space:nowrap}.kit-section-title{font-size:16px;font-weight:700;margin:0 0 10px}.kit-list-count{font-size:12px;color:var(--muted);margin-bottom:10px}.kit-kpi-bar{display:none!important}.kit-mobile-actions{flex-wrap:wrap}.kit-mobile-actions button{min-height:40px}
+@media(max-width:700px){.body{padding:12px!important}.kits-heading{padding:12px!important}.kits-heading>div{width:100%}.kit-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kit-summary .kc{padding:12px}.toolbar .search-w{flex-basis:100%}.toolbar label{flex:1;min-width:120px}.toolbar label input{display:block;width:100%}.tbl th,.tbl td{display:table-cell!important}.card{overflow-x:auto}.params-grid{grid-template-columns:minmax(0,1fr)}.tabs .tab{padding:10px}.kit-mobile-actions{align-items:flex-start!important}.kit-mobile-actions>div{flex-wrap:wrap}}
 </style></head>
 <body>
 
 <!-- Cabeçalho do módulo -->
-<div style="background:var(--red);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;box-shadow:0 2px 8px rgba(139,0,0,.25)">
+<div class="kits-heading" style="background:var(--red);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;box-shadow:0 2px 8px rgba(139,0,0,.25)">
   <div style="display:flex;align-items:center;gap:10px">
     <span style="font-size:19px">🎁</span>
     <span style="font-family:'Playfair Display',serif;font-size:16px;color:#fff;font-weight:700">Kits de Composição</span>
@@ -192,7 +195,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 </div>
 
 <!-- KPI bar do módulo Kits -->
-<div style="background:var(--white);border-bottom:1px solid var(--border);padding:8px 16px;display:flex;gap:16px">
+<div class="kit-kpi-bar" style="background:var(--white);border-bottom:1px solid var(--border);padding:8px 16px;display:flex;gap:16px">
   <div style="display:flex;align-items:center;gap:6px">
     <span style="font-size:10px;text-transform:uppercase;letter-spacing:.6px;font-weight:700;color:var(--muted)">Kits Ativos</span>
     <span id="k-kt" style="font-family:'DM Mono',monospace;font-size:16px;font-weight:700">—</span>
@@ -207,18 +210,18 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
     </div>
 
     <!-- Lista de Kits -->
-    <div id="ksec-lista">
+    <div id="ksec-lista"><h2 class="kit-section-title">Visão geral dos kits</h2><div id="kit-summary" class="kit-summary"></div><div id="kit-distribution" class="kit-distribution" aria-label="Distribuição por situação de preço"></div>
       <div class="toolbar">
-        <button class="btn btn-g" onclick="abrirKit()">＋ Novo Kit</button>
+        <select id="kits-ordem" aria-label="Ordenar kits" onchange="filtrarK()"><option value="recentes">Mais recentes</option><option value="antigos">Mais antigos</option><option value="nome">Nome</option></select>
         <div class="search-w"><input type="text" id="busca-k" placeholder="Código ou nome do kit..." oninput="filtrarK()"></div>
         <label style="font-size:12px">Período de <input type="date" id="kits-de" onchange="filtrarK()"></label>
         <label style="font-size:12px">até <input type="date" id="kits-ate" onchange="filtrarK()"></label>
         <button class="btn btn-s" onclick="document.getElementById('kits-de').value='';document.getElementById('kits-ate').value='';filtrarK()">Limpar datas</button>
       </div>
-      <!-- Desktop: tabela -->
+      <div id="kit-list-count" class="kit-list-count"></div><!-- Desktop: tabela -->
       <div class="card kits-desktop" style="margin-bottom:16px;overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Código</th><th>Nome</th><th>Custo Mat.</th><th>Custo Total</th><th>Preço Venda</th><th>Margem Real</th><th>Itens</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Código</th><th>Nome</th><th>Custo Mat.</th><th>Preço mínimo</th><th>Preço Venda</th><th>Margem sobre materiais</th><th>Itens</th><th>Ações</th></tr></thead>
           <tbody id="tbody-k"></tbody>
         </table>
         <div class="empty" id="empty-k" style="display:none"><p>Nenhum kit cadastrado</p></div>
@@ -825,11 +828,14 @@ function filtrarK(){
   const q=document.getElementById('busca-k').value.toLowerCase();
   const de=document.getElementById('kits-de').value, ate=document.getElementById('kits-ate').value;
   if(de && ate && de>ate){toast('O fim da busca deve ser igual ou posterior ao início.');return;}
-  renderK(kits.filter(k=>{
+  const lista=kits.filter(k=>{
     const ini=dataKit(k.data_inicio), fim=dataKit(k.data_fim);
     const nomeOk=!q||(k.codigo||'').toLowerCase().includes(q)||k.nome.toLowerCase().includes(q);
     return nomeOk && (!(de||ate) || ((ini||fim) && (!de||!fim||fim>=de) && (!ate||!ini||ini<=ate)));
-  }));
+  });
+  const ordem=document.getElementById("kits-ordem").value;
+  lista.sort((a,b)=>ordem==="nome"?String(a.nome).localeCompare(String(b.nome),"pt-BR"):ordem==="antigos"?dataKit(a.data_inicio).localeCompare(dataKit(b.data_inicio)):dataKit(b.data_inicio).localeCompare(dataKit(a.data_inicio)));
+  renderK(lista);
 }
 function dataKit(v){return v?String(v).slice(0,10):'';}
 function periodoKit(k){
@@ -859,6 +865,13 @@ function renderK(lista){
   const tb=document.getElementById('tbody-k');
   const em=document.getElementById('empty-k');
   const cardsEl=document.getElementById('kits-cards');
+  const grupos=[0,0,0,0];
+  lista.forEach(k=>{const pv=Number(k.preco_venda)||0,mat=Number(k.custo_total)||0,c=calcCustoTotalKit(mat);grupos[!pv?3:pv>=c.precoIdeal?0:pv>=c.precoMin?1:2]++});
+  const labels=['Preço ideal','Preço mínimo','Abaixo do mínimo','Sem preço'];
+  const cores=['#15803d','#d97706','#b91c1c','#94a3b8'];
+  document.getElementById('kit-summary').innerHTML=grupos.map((n,i)=>'<div class="kc"><div class="kc-l">'+labels[i]+'</div><div class="kc-v" style="color:'+cores[i]+'">'+n+'</div><small>kits no filtro</small></div>').join('');
+  document.getElementById('kit-distribution').innerHTML=grupos.map((n,i)=>'<span title="'+labels[i]+': '+n+'" style="width:'+(lista.length?n/lista.length*100:0)+'%;background:'+cores[i]+'"></span>').join('');
+  document.getElementById('kit-list-count').textContent=lista.length+' kits exibidos · '+kits.filter(k=>k.ativo).length+' ativos no cadastro';
   if(!lista.length){
     if(tb) tb.innerHTML='';
     if(em) em.style.display='';
@@ -872,8 +885,8 @@ function renderK(lista){
     const pv=parseFloat(k.preco_venda||0);
     const{precoMin,precoIdeal}=calcCustoTotalKit(mat);
     const marg=pv>0?((pv-mat)/pv*100).toFixed(1):null;
-    const statusTxt=pv>=precoIdeal?'✅ OK':pv>=precoMin?'⚠️ Mínimo':'❌ Abaixo';
-    const statusCor=pv>=precoIdeal?'var(--green)':pv>=precoMin?'var(--orange)':'var(--red-l)';
+    const statusTxt=pv<=0?'Sem preço':pv>=precoIdeal?'✅ OK':pv>=precoMin?'⚠️ Mínimo':'❌ Abaixo';
+    const statusCor=pv<=0?'var(--muted)':pv>=precoIdeal?'var(--green)':pv>=precoMin?'var(--orange)':'var(--red-l)';
     k._precoMin=precoMin; k._precoIdeal=precoIdeal; k._marg=marg; k._status=statusTxt; k._statusCor=statusCor;
   });
 
@@ -884,7 +897,7 @@ function renderK(lista){
     <td style="font-family:'DM Mono',monospace">${fmt.brl(parseFloat(k.custo_total||0))}</td>
     <td style="font-family:'DM Mono',monospace">${fmt.brl(k._precoMin)}</td>
     <td style="font-family:'DM Mono',monospace;font-weight:600">${fmt.brl(parseFloat(k.preco_venda||0))}</td>
-    <td style="font-size:12px;color:${k._statusCor};font-weight:600">${k._status} ${k._marg?`(${k._marg}%)`:'—'}</td>
+    <td><span class="kit-status" style="color:${k._statusCor};font-weight:600">${k._status} ${k._marg?`(${k._marg}%)`:'—'}</span></td>
     <td style="font-size:12px">${(k.itens||[]).length}</td>
     <td onclick="event.stopPropagation()">
       <button class="act" onclick="verItensKit('${k.id}','${(k.nome||k.codigo||'').replace(/'/g,'')}')" title="Ver itens">🔍</button>
@@ -914,7 +927,7 @@ function renderK(lista){
           </div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:1px solid #f5efe8">
+      <div class="kit-mobile-actions" style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:1px solid #f5efe8">
         <div style="font-size:11px;color:var(--muted)">
           📦 ${nItens} iten${nItens!==1?'s':''}
           &nbsp;·&nbsp; Custo: <span style="font-family:'DM Mono',monospace">${fmt.brl(mat)}</span>
