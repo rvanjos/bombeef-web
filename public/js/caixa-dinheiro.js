@@ -23,6 +23,7 @@
     if(f.esperado!==undefined)par(e,'Esperado: '+dinheiro(f.esperado)+' · Diferença: '+dinheiro(f.diferenca),f.diferenca?'alerta':'ok');
     if(d.tipo==='ajuste_troco')par(e,'Troco de '+f.alvo+': '+dinheiro(f.anterior)+' → '+dinheiro(d.valor));
     if(f.troco!==undefined)par(e,'Troco reservado: '+dinheiro(f.troco));
+    if(f.denominacoes)par(e,'Contagem: '+Object.entries(f.denominacoes).filter(([,q])=>q>0).sort((a,b)=>Number(b[0])-Number(a[0])).map(([d,q])=>q+' × '+dinheiro(d)).join(' · '),'muted');
     if(f.notas)par(e,'Notas altas contadas: '+f.notas);
     if(f.destino||f.motivo||f.referencia)par(e,[f.motivo,f.destino,f.referencia].filter(Boolean).join(' · '));
     if(f.retiradoPor)par(e,'Retirado por: '+f.retiradoPor);
@@ -140,6 +141,20 @@
       fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
       inicio_escritorio:'Dinheiro já existente no escritório (R$)',entrada_escritorio:'Valor recebido (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
     campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
+    if(['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo)){
+      const painel=criar('details','','contagem-assistida');
+      painel.append(criar('summary','Contar por cédulas e moedas (opcional)'));
+      const grade=criar('div','','grade-denominacoes');painel.append(grade);
+      const total=criar('p','Total contado: '+dinheiro(0),'ok');painel.append(total);
+      const valor=$('campos').querySelector('[name=valor]');
+      const ds=[20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1];
+      for(const d of ds){
+        const label=criar('label',dinheiro(d),'campo');const inp=document.createElement('input');
+        inp.type='number';inp.min=0;inp.max=10000;inp.step=1;inp.inputMode='numeric';inp.value='0';inp.dataset.denom=String(d);label.append(inp);grade.append(label);
+      }
+      const calcular=()=>{const n=[...grade.querySelectorAll('input')].reduce((s,i)=>s+Number(i.dataset.denom)*Number(i.value||0),0);total.textContent='Total contado: '+dinheiro(n);if(painel.open)valor.value=(n/100).toFixed(2).replace('.',',');};
+      grade.addEventListener('input',calcular);painel.addEventListener('toggle',()=>{valor.readOnly=painel.open;if(painel.open)calcular();});$('campos').append(painel);
+    }
     if(['contagem','fechamento'].includes(tipo)){
       campo('liquido','Movimento líquido em dinheiro do PDV, sem sangrias (R$)');
       par($('campos'),'Vendas em dinheiro + suprimentos − devoluções e outras saídas, sem incluir troco inicial nem as sangrias que você registrou aqui.','muted');
@@ -178,6 +193,8 @@
     try{
       const campos=Object.fromEntries(new FormData(event.currentTarget));
       for(const k of ['valor','troco','liquido'])if(k in campos)campos[k]=parse(campos[k]);
+      const painel=$('campos').querySelector('.contagem-assistida');
+      if(painel?.open)campos.denominacoes=Object.fromEntries([...painel.querySelectorAll('[data-denom]')].map(i=>[i.dataset.denom,Number(i.value||0)]));
       const payload={...campos,tipo:acao,dia:acao==='recebimento'?estado.hoje:estado.dia,origem:origem?.id,...(acao==='ajuste_troco'?{alvo:origem.alvo,valorAnterior:origem.valor}:{})};
       const chaveDados=JSON.stringify(payload);
       if(tentativa&&tentativa.dados!==chaveDados)
