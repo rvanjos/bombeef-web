@@ -707,6 +707,8 @@ module.exports = function(pool, app) {
   r.get('/reconciliacao/:mes', async (req, res) => {
     try {
       const mes = decodeURIComponent(req.params.mes); // MM/YYYY
+      if(!/^(0[1-9]|1[0-2])\/\d{4}$/.test(mes))return res.status(400).json({ok:false,erro:'Mês inválido'});
+      if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Conciliação financeira restrita ao administrador'});
 
       // 1. Faturamento Xmenu por dia
       const { rows: diasXmenu } = await pool.query(`
@@ -733,6 +735,8 @@ module.exports = function(pool, app) {
       let recebidoPix = 0;
       let recebidoCartao = 0;
       let recebidoOutros = 0;
+      let recebidoPixIntermediado=0;
+      const vistos=new Set();
       const lancamentosReceita = [];
 
       if (sessDRE.length) {
@@ -740,7 +744,10 @@ module.exports = function(pool, app) {
         for (const t of txs) {
           if (t.ignorar) continue;
           if (t.categoria !== 'VENDAS DE MERCADORIAS') continue;
-          if (t.fonte === 'PREV_RECEITA') continue; // ignorar previsões
+          if (t.fonte === 'PREV_RECEITA') continue;
+          if (!/^OFX/i.test(String(t.fonte||''))) continue;
+          const identificador=t.fitid||t.FITID;
+          if(identificador){const chave=String(t.conta||t.banco||'')+'|'+identificador;if(vistos.has(chave))continue;vistos.add(chave);} // ignorar previsões
           // ── Filtro de mês: só considera lançamentos do mês selecionado ──
           // Usa t.mes (mês DRE) ou inferido da data do lançamento
           const txMes = t.mes || (t.data ? (() => {
@@ -753,8 +760,9 @@ module.exports = function(pool, app) {
           if (v <= 0) continue;
           recebidoExtrato += v;
           const lanc = (t.lancamento || '').toUpperCase();
-          if (/PIX|TED|DOC/.test(lanc)) recebidoPix += v;
-          else if (/REDE|VISA|MAST|ELO|AMEX|HIPER|TICKET|ALELO|VR |SWILE|PLUXEE/.test(lanc)) recebidoCartao += v;
+          if (/PIX/.test(lanc)&&/PAGSEGURO|PAGBANK/.test(lanc)) recebidoPixIntermediado += v;
+          else if (/PIX/.test(lanc)) recebidoPix += v;
+          else if (/\b(REDE|VISA|MASTER|MASTERCARD|ELO|AMEX|HIPER|TICKET|ALELO|SWILE|PLUXEE|PAGSEGURO|PAGBANK|CIELO|STONE)\b/.test(lanc)) recebidoCartao += v;
           else recebidoOutros += v;
           lancamentosReceita.push({ data: t.data, lancamento: t.lancamento, valor: v, fonte: t.fonte });
         }
@@ -787,7 +795,14 @@ module.exports = function(pool, app) {
       diasFormas.forEach(r => {
         Object.keys(somaFormas).forEach(k => { somaFormas[k] += parseFloat(r[k] || 0); });
       });
-      const temFormas = Object.values(somaFormas).some(v => v > 0);
+      const temFormas = diasFormas.some(r=>r.pagamentos&&Object.hasOwn(r.pagamentos,'dinheiro'));
+      const diasComFormas=diasFormas.filter(r=>r.pagamentos&&Object.hasOwn(r.pagamentos,'dinheiro')).length;
+      const arred=v=>Math.round(v*100)/100;
+      const comparativo={dias_com_formas:diasComFormas,dias_total:diasXmenu.length,tem_extrato:lancamentosReceita.length>0,linhas:[
+        {meio:'PIX direto',vendido:arred(somaFormas.pix_conta),recebido:arred(recebidoPix)},
+        {meio:'PIX intermediado',vendido:arred(somaFormas.pix_pag),recebido:arred(recebidoPixIntermediado)},
+        {meio:'Cartões e vouchers',vendido:arred(somaFormas.pagseguro+somaFormas.rede_credito+somaFormas.rede_debito+somaFormas.voucher),recebido:arred(recebidoCartao)}
+      ]};
 
       // 4. Lançamentos de caixa registrados
       const { rows: caixaRows } = await pool.query(
@@ -801,6 +816,7 @@ module.exports = function(pool, app) {
       res.json({
         ok: true,
         mes,
+        comparativo,
         caixa,
         total_explicado: Math.round(totalExplicado * 100) / 100,
         xmenu: {
@@ -828,7 +844,7 @@ module.exports = function(pool, app) {
         } : null,
         tem_formas: temFormas,
         diferenca: Math.round(diferenca * 100) / 100,
-        taxa_efetiva_pct: Math.round(taxaEfetiva * 100) / 100,
+        taxa_efetiva_pct: null,
         tem_dre: sessDRE.length > 0,
       });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
