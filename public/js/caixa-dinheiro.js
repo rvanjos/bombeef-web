@@ -6,7 +6,7 @@
   const dinheiro=v=>brl.format(Number(v)/100);
   const hora=v=>new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
   const data=v=>v.split('-').reverse().join('/');
-  const nomes={abertura:'Abertura',ajuste_troco:'Ajuste de troco',contagem:'Contagem',sangria:'Sangria',recebimento:'Recebimento no escritório',
+  const nomes={cega:'Contagem cega',abertura:'Abertura',ajuste_troco:'Ajuste de troco',contagem:'Contagem',sangria:'Sangria',recebimento:'Recebimento no escritório',
     fechamento:'Fechamento',inicio_escritorio:'Saldo inicial do escritório',entrada_escritorio:'Entrada no escritório',saida_escritorio:'Saída do escritório',
     conferencia_escritorio:'Conferência do escritório',config:'Limites da loja'};
   let estado,sequencia=0,acao,origem,enviando=false,tentativa;
@@ -97,8 +97,8 @@
       if(fechamento)botao($('caixa-acoes'),'Corrigir troco reservado',()=>abrir('ajuste_troco',{alvo:'fechamento',valor:trocoFinal}));
     }
     if(abertura&&!fechamento){
-      if(atual){add('caixa-acoes','Conferir dinheiro','contagem');add('caixa-acoes','Registrar sangria','sangria');}
-      add('caixa-acoes','Fechar caixa','fechamento');
+      if(atual&&!estado.cega){add('caixa-acoes','Conferir dinheiro','contagem');add('caixa-acoes','Registrar sangria','sangria');}
+      if(estado.cega){par(resumo,'Contagem bloqueada: '+dinheiro(estado.cega.valor),'ok');add('caixa-acoes','Concluir fechamento','fechamento');}else add('caixa-acoes','Iniciar fechamento cego','cega');
     }
     $('escritorio').hidden=!estado.escritorio;
     if(estado.escritorio){
@@ -156,15 +156,16 @@
       $('modal').showModal();return;
     }
     $('titulo-modal').textContent=nomes[tipo];
-    $('ajuda').textContent=tipo==='ajuste_troco'?'Valor atual: '+dinheiro(s.valor)+'. O registro original ficará no histórico.':tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
+    $('ajuda').textContent=tipo==='cega'?'Conte o dinheiro antes de consultar o PDV. Após salvar, o valor fica bloqueado.':tipo==='ajuste_troco'?'Valor atual: '+dinheiro(s.valor)+'. O registro original ficará no histórico.':tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
       tipo==='entrada_escritorio'?'Saldo atual: '+dinheiro(estado.saldo.saldo)+'. Informe apenas o dinheiro novo recebido, sem repetir sangrias já registradas.':tipo==='conferencia_escritorio'?'Conte todo o dinheiro existente. Esta operação não altera o saldo.':
       tipo==='sangria'?'Para notas de R$ 100 ou R$ 200, informe o valor total retirado e selecione Notas altas. O escritório confirma a chegada.':
       ['contagem','fechamento'].includes(tipo)?'Informe os valores acumulados do dia no PDV. As sangrias registradas aqui serão subtraídas pelo sistema.':'';
-    const rotulos={ajuste_troco:'Novo valor do troco (R$)',abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
+    const rotulos={cega:'Dinheiro efetivamente contado (R$)',ajuste_troco:'Novo valor do troco (R$)',abertura:'Troco de abertura (R$)',config:'Valor que aciona a sangria (R$)',contagem:'Dinheiro contado no caixa (R$)',
       fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
       inicio_escritorio:'Dinheiro já existente no escritório (R$)',entrada_escritorio:'Valor recebido (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
     campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
-    if(['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo)){
+    if(tipo==='fechamento'){const v=$('campos').querySelector('[name=valor]');v.value=(estado.cega.valor/100).toFixed(2).replace('.',',');v.readOnly=true;}
+    if(['cega','contagem','conferencia_escritorio','recebimento'].includes(tipo)){
       const painel=criar('details','','contagem-assistida');
       painel.append(criar('summary','Contar por cédulas e moedas (opcional)'));
       const grade=criar('div','','grade-denominacoes');painel.append(grade);
@@ -200,7 +201,7 @@
       campo('referencia','Referência ou comprovante (opcional)',{tipo:'texto',opcional:true});
     }
     const justificativa=tipo==='ajuste_troco'||(tipo==='abertura'&&estado.trocoRetroativo);
-    if(tipo!=='config')campo('observacao',justificativa?'Motivo ou referência do comprovante':'Observação (obrigatória se houver diferença)',{tipo:'texto',opcional:!justificativa});
+    if(!['config','cega'].includes(tipo))campo('observacao',justificativa?'Motivo ou referência do comprovante':'Observação (obrigatória se houver diferença)',{tipo:'texto',opcional:!justificativa});
     $('modal').showModal();
   }
   function parse(v){
@@ -224,7 +225,7 @@
         throw Error('O registro anterior pode ter sido recebido. Reenvie os mesmos dados ou atualize e confira o histórico antes de mudar.');
       if(!tentativa)tentativa={dados:chaveDados,chave:crypto.randomUUID()};
       enviando=true;$('salvar').disabled=true;$('cancelar').disabled=true;
-      const res=await api.post(acao==='correcao'?url+'/correcoes':url,{...payload,evento:origem?.id,chave:tentativa.chave});
+      const res=await api.post(acao==='cega'?url+'/contagem-cega':acao==='correcao'?url+'/correcoes':url,{...payload,evento:origem?.id,chave:tentativa.chave});
       if(!res.ok){if(res.validacao)tentativa=null;throw Error(res.erro||'Não foi possível confirmar o registro.');}
       $('modal').close();await carregar();
       if(!$('conteudo').hidden)$('status').textContent='Registro salvo.';
