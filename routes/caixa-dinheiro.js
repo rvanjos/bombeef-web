@@ -153,6 +153,16 @@ async function gravarCega(pool,u,b){
  await c.query('COMMIT');return r;
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
+// Fonte única: relatório de formas de pagamento já importado no faturamento.
+async function vendasDinheiroXMenu(c,id,dia){
+ const {rows}=await c.query(`SELECT id, pagamentos->>'dinheiro' AS dinheiro, atualizado_em
+ FROM faturamento_periodos WHERE loja_id=$1 AND data_inicio=$2 AND data_fim=$2
+ AND tipo_periodo='dia' AND jsonb_typeof(pagamentos->'dinheiro')='number' ORDER BY id LIMIT 2`,[id,dia]);
+ if(rows.length!==1)return null;
+ const r=rows[0],valor=Math.round(Number(r.dinheiro)*100);
+ if(!Number.isSafeInteger(valor)||Math.abs(valor)>100000000)return null;
+ return {id:r.id,valor,atualizado_em:r.atualizado_em};
+}
 async function consultar(c,u,dia){
   const id=u.lojaId,pode=escritorio(u);
   const {rows:eventos}=await c.query(`SELECT c.id,c.tipo,c.valor,c.detalhes,c.criado_em,c.origem_id,u.nome
@@ -169,7 +179,8 @@ async function consultar(c,u,dia){
   const {rows:[saldo]}=pode?await c.query(saldoSQL,[id]):{rows:[]};
   const {rows:pedidos}=pode?await c.query(`SELECT p.*,e.tipo,e.dia::text,u.nome FROM caixa_dinheiro_correcoes p JOIN caixa_dinheiro_eventos e ON e.loja_id=p.loja_id AND e.id=p.evento_id JOIN usuarios u ON u.id=p.solicitante WHERE p.loja_id=$1 AND (p.status='pendente' OR e.dia=$2) ORDER BY p.id DESC`,[id,dia]):{rows:[]};
   const {rows:[cega]}=await c.query('SELECT valor,denominacoes,usuario_id,criado_em FROM caixa_contagem_cega WHERE loja_id=$1 AND dia=$2',[id,dia]);
-  return {cega:cega||null,pedidos,aprova:u.perfil==='admin',dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
+  const xmenu=cega?await vendasDinheiroXMenu(c,id,dia):null;
+  return {xmenu,cega:cega||null,pedidos,aprova:u.perfil==='admin',dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
 }
 async function registrar(pool,u,b){
   const tipo=b.tipo,id=u.lojaId,chave=b.chave;
@@ -238,6 +249,15 @@ async function registrar(pool,u,b){
       }
       if(['contagem','fechamento'].includes(tipo)){
         detalhes.liquido=centavos(b.liquido,-100000000);
+        if(tipo==='fechamento'&&b.fontePDV==='xmenu'){
+          const x=await vendasDinheiroXMenu(c,id,dia);
+          if(!x||x.id!==b.xmenuId||x.valor!==b.xmenuValor)throw erro(409,'Relatório XMenu indisponível ou alterado. Atualize a tela.');
+          const ajuste=centavos(b.ajustePDV,-100000000);
+          if(detalhes.liquido!==x.valor+ajuste)throw erro(400,'Movimento líquido não corresponde ao relatório e ao ajuste.');
+          const motivo=texto(b.motivoPDV);
+          if(ajuste!==0&&!motivo)throw erro(400,'Justifique o ajuste de movimento do PDV.');
+          detalhes.xmenu={...x,ajuste,motivo};
+        }
         detalhes.trocoAbertura=trocoInicial;
         detalhes.esperado=trocoInicial+detalhes.liquido-turno.filter(x=>x.tipo==='sangria').reduce((s,x)=>s+x.valor,0);
         detalhes.diferenca=valor-detalhes.esperado;
