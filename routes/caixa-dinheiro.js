@@ -216,6 +216,10 @@ async function registrar(pool,u,b){
         origem=alvo.id;detalhes.anterior=anterior;detalhes.alvo=alvo.tipo;
       }
       if(!['abertura','ajuste_troco'].includes(tipo)&&(!abertura||fechamento))throw erro(409,'O caixa do dia precisa estar aberto.');
+      if(['sangria','contagem','ajuste_troco'].includes(tipo)){
+        const {rows:[bloqueio]}=await c.query('SELECT valor FROM caixa_contagem_cega WHERE loja_id=$1 AND dia=$2',[id,dia]);
+        if(bloqueio&&!fechamento)throw erro(409,'Contagem de fechamento já registrada. Conclua o fechamento.');
+      }
       if(tipo==='sangria'){
         centavos(valor,1);
         detalhes.referencia=texto(b.referencia,120);
@@ -285,7 +289,7 @@ async function registrar(pool,u,b){
         if(detalhes.diferenca!==0&&!detalhes.observacao)throw erro(400,'Explique a diferença na conferência do escritório.');
       }
     }
-    if(b.denominacoes!==undefined){
+    if(b.denominacoes!==undefined&&tipo!=='fechamento'){
       if(!['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo))throw erro(400,'Contagem não aplicável a este movimento.');
       detalhes.denominacoes=validarContagem(b.denominacoes,valor);
     }
