@@ -291,9 +291,8 @@
     }
     if(tipo==='saida_escritorio'){
       campo('retiradoPor','Quem retirou o dinheiro',{tipo:'texto'});
-      campo('motivo','Finalidade (ex.: depósito, troco ou despesa)',{tipo:'texto'});
-      campo('destino','Destino (ex.: banco, caixa ou fornecedor)',{tipo:'texto'});
-      campo('referencia','Referência ou comprovante (opcional)',{tipo:'texto',opcional:true});
+      campo('destino','Justificativa e destino do dinheiro (ex.: depósito, pagamento de fornecedor ou retirada do proprietário)',{tipo:'texto'});
+      par($('campos'),'Não é necessário informar banco, agência ou número de conta.','muted');
     }
     const justificativa=tipo==='ajuste_troco'||(tipo==='abertura'&&estado.trocoRetroativo);
     if(!['config','cega'].includes(tipo))campo('observacao',justificativa?'Motivo ou referência do comprovante':'Observação (obrigatória se houver diferença)',{tipo:'texto',opcional:!justificativa});
