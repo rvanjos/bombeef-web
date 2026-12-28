@@ -32,12 +32,6 @@ const tiposEscritorio=['inicio_escritorio','recebimento','entrada_escritorio','s
 const tiposCaixa=['abertura','ajuste_troco','contagem','sangria','fechamento'];
 const retroativo=(u,dia,atual)=>u.perfil==='admin'&&atual.startsWith('2026-12-')&&dia.startsWith('2026-12-')&&dia<atual;
 
-const denominacoes=[20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1];
-function validarContagem(c,valor){
-  if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).length!==denominacoes.length||!denominacoes.every(d=>Object.hasOwn(c,d)&&Number.isSafeInteger(c[d])&&c[d]>=0&&c[d]<=10000))throw erro(400,'Contagem de cédulas e moedas inválida.');
-  if(denominacoes.reduce((s,d)=>s+d*c[d],0)!==valor)throw erro(400,'O total das cédulas e moedas não corresponde ao valor contado.');
-  return c;
-}
 const schema=`
 CREATE TABLE IF NOT EXISTS caixa_dinheiro_eventos (
  id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL,
@@ -71,6 +65,11 @@ DO $$ BEGIN
 END $$;
 `;
 const schemaCorrecoes=`
+CREATE TABLE IF NOT EXISTS caixa_contagem_cega (loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL, valor INTEGER NOT NULL CHECK(valor>=0), denominacoes JSONB, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), criado_em TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(loja_id,dia));
+ALTER TABLE caixa_contagem_cega ENABLE ROW LEVEL SECURITY;
+ALTER TABLE caixa_contagem_cega FORCE ROW LEVEL SECURITY;
+DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='caixa_contagem_cega' AND policyname='caixa_cega_loja') THEN CREATE POLICY caixa_cega_loja ON caixa_contagem_cega USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int); END IF; END $;
+
 CREATE TABLE IF NOT EXISTS caixa_dinheiro_correcoes (
  id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL, evento_id INTEGER NOT NULL,
  anterior JSONB NOT NULL, proposta JSONB NOT NULL, justificativa TEXT NOT NULL,
@@ -141,6 +140,19 @@ const pendSQL=`FROM caixa_dinheiro_eventos s
  LEFT JOIN caixa_dinheiro_eventos e ON e.loja_id=s.loja_id AND e.origem_id=s.id AND e.tipo='recebimento'
  LEFT JOIN usuarios u ON u.id=s.usuario_id LEFT JOIN usuarios v ON v.id=e.usuario_id
  WHERE s.loja_id=$1 AND s.tipo='sangria'`;
+async function gravarCega(pool,u,b){
+ const dia=data(b.dia),valor=centavos(b.valor),id=u.lojaId;
+ const notas=b.denominacoes===undefined?null:validarContagem(b.denominacoes,valor);
+ const c=await pool.connect();
+ try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(682419,$1::integer)',[id]);
+ const {rows}=await c.query("SELECT tipo FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND dia=$2 AND tipo IN ('abertura','fechamento')",[id,dia]);
+ if(!rows.some(x=>x.tipo==='abertura')||rows.some(x=>x.tipo==='fechamento'))throw erro(409,'Caixa precisa estar aberto.');
+ await c.query('INSERT INTO caixa_contagem_cega(loja_id,dia,valor,denominacoes,usuario_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(loja_id,dia) DO NOTHING',[id,dia,valor,notas?JSON.stringify(notas):null,u.id]);
+ const {rows:[r]}=await c.query('SELECT valor,denominacoes,usuario_id FROM caixa_contagem_cega WHERE loja_id=$1 AND dia=$2',[id,dia]);
+ if(r.valor!==valor||r.usuario_id!==u.id)throw erro(409,'Contagem já registrada. Atualize a tela.');
+ await c.query('COMMIT');return r;
+ }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
 async function consultar(c,u,dia){
   const id=u.lojaId,pode=escritorio(u);
   const {rows:eventos}=await c.query(`SELECT c.id,c.tipo,c.valor,c.detalhes,c.criado_em,c.origem_id,u.nome
@@ -156,7 +168,8 @@ async function consultar(c,u,dia){
   const {rows:[cfg]}=await c.query("SELECT valor,detalhes FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo='config' ORDER BY id DESC LIMIT 1",[id]);
   const {rows:[saldo]}=pode?await c.query(saldoSQL,[id]):{rows:[]};
   const {rows:pedidos}=pode?await c.query(`SELECT p.*,e.tipo,e.dia::text,u.nome FROM caixa_dinheiro_correcoes p JOIN caixa_dinheiro_eventos e ON e.loja_id=p.loja_id AND e.id=p.evento_id JOIN usuarios u ON u.id=p.solicitante WHERE p.loja_id=$1 AND (p.status='pendente' OR e.dia=$2) ORDER BY p.id DESC`,[id,dia]):{rows:[]};
-  return {pedidos,aprova:u.perfil==='admin',dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
+  const {rows:[cega]}=await c.query('SELECT valor,denominacoes,usuario_id,criado_em FROM caixa_contagem_cega WHERE loja_id=$1 AND dia=$2',[id,dia]);
+  return {cega:cega||null,pedidos,aprova:u.perfil==='admin',dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
 }
 async function registrar(pool,u,b){
   const tipo=b.tipo,id=u.lojaId,chave=b.chave;
@@ -181,10 +194,6 @@ async function registrar(pool,u,b){
     }
     const detalhes={observacao:texto(b.observacao)};
     let origem=null;
-    if(b.denominacoes!==undefined){
-      if(!['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo))throw erro(400,'Contagem não aplicável a este movimento.');
-      detalhes.denominacoes=validarContagem(b.denominacoes,valor);
-    }
     if(tiposCaixa.includes(tipo)){
       const {rows:turno}=await c.query(`SELECT id,tipo,valor,origem_id,detalhes FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND dia=$2
         AND tipo IN ('abertura','ajuste_troco','sangria','fechamento') ORDER BY id DESC`,[id,dia]);
@@ -207,6 +216,10 @@ async function registrar(pool,u,b){
         origem=alvo.id;detalhes.anterior=anterior;detalhes.alvo=alvo.tipo;
       }
       if(!['abertura','ajuste_troco'].includes(tipo)&&(!abertura||fechamento))throw erro(409,'O caixa do dia precisa estar aberto.');
+      if(['sangria','contagem','ajuste_troco'].includes(tipo)){
+        const {rows:[bloqueio]}=await c.query('SELECT valor FROM caixa_contagem_cega WHERE loja_id=$1 AND dia=$2',[id,dia]);
+        if(bloqueio&&!fechamento)throw erro(409,'Contagem de fechamento já registrada. Conclua o fechamento.');
+      }
       if(tipo==='sangria'){
         centavos(valor,1);
         detalhes.referencia=texto(b.referencia,120);
@@ -215,6 +228,13 @@ async function registrar(pool,u,b){
         if(!['Limite atingido','Notas altas','Outro'].includes(detalhes.motivo))throw erro(400,'Selecione o motivo da sangria.');
         const duplicada=await c.query(`SELECT 1 FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND dia=$2 AND tipo='sangria' AND lower(detalhes->>'referencia')=lower($3)`,[id,dia,detalhes.referencia]);
         if(duplicada.rows.length)throw erro(409,'Já existe uma sangria com essa referência neste dia.');
+      }
+      if(tipo==='fechamento'){
+        const {rows:[cega]}=await c.query('SELECT valor,denominacoes,usuario_id FROM caixa_contagem_cega WHERE loja_id=$1 AND dia=$2',[id,dia]);
+        if(!cega||cega.valor!==valor)throw erro(409,'Registre a contagem cega antes de fechar. O valor contado não pode ser alterado.');
+        if(cega.usuario_id!==u.id&&!escritorio(u))throw erro(403,'Contagem registrada por outro usuário.');
+        detalhes.contagemCega=true;detalhes.contadoPor=cega.usuario_id;
+        if(cega.denominacoes)detalhes.denominacoes=cega.denominacoes;
       }
       if(['contagem','fechamento'].includes(tipo)){
         detalhes.liquido=centavos(b.liquido,-100000000);
@@ -269,7 +289,7 @@ async function registrar(pool,u,b){
         if(detalhes.diferenca!==0&&!detalhes.observacao)throw erro(400,'Explique a diferença na conferência do escritório.');
       }
     }
-    if(b.denominacoes!==undefined){
+    if(b.denominacoes!==undefined&&tipo!=='fechamento'){
       if(!['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo))throw erro(400,'Contagem não aplicável a este movimento.');
       detalhes.denominacoes=validarContagem(b.denominacoes,valor);
     }
@@ -293,8 +313,11 @@ module.exports=function(pool){
   };
   r.get('/',responder(req=>consultar(pool,req.user,data(req.query.dia||hoje()))));
   r.post('/',responder(req=>registrar(pool,req.user,req.body||{})));
+  r.post('/contagem-cega',responder(req=>gravarCega(pool,req.user,req.body||{})));
   r.post('/correcoes',responder(req=>correcoes(pool,req.user,req.body||{})));
   r.post('/correcoes/decidir',responder(req=>correcoes(pool,req.user,req.body||{},true)));
   return r;
 };
 module.exports.registrar=registrar;
+
+module.exports.gravarCega=gravarCega;
