@@ -20,6 +20,12 @@ function centavos(v,min=0){
   if(!Number.isSafeInteger(v)||v<min||v>100000000)throw erro(400,'Confira os valores informados.');
   return v;
 }
+const denominacoes=[20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1];
+function validarContagem(c,valor){
+  if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).length!==denominacoes.length||!denominacoes.every(d=>Object.hasOwn(c,d)&&Number.isSafeInteger(c[d])&&c[d]>=0&&c[d]<=10000))throw erro(400,'Contagem de cédulas e moedas inválida.');
+  if(denominacoes.reduce((s,d)=>s+d*c[d],0)!==valor)throw erro(400,'O total das cédulas e moedas não corresponde ao valor contado.');
+  return c;
+}
 function texto(v,max=400){return typeof v==='string'?v.trim().slice(0,max):'';}
 const escritorio=u=>['admin','gerente_operacional'].includes(u.perfil);
 const tiposEscritorio=['inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio','conferencia_escritorio','config'];
@@ -104,6 +110,10 @@ async function registrar(pool,u,b){
     }
     const detalhes={observacao:texto(b.observacao)};
     let origem=null;
+    if(b.denominacoes!==undefined){
+      if(!['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo))throw erro(400,'Contagem não aplicável a este movimento.');
+      detalhes.denominacoes=validarContagem(b.denominacoes,valor);
+    }
     if(tiposCaixa.includes(tipo)){
       const {rows:turno}=await c.query(`SELECT id,tipo,valor,origem_id,detalhes FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND dia=$2
         AND tipo IN ('abertura','ajuste_troco','sangria','fechamento') ORDER BY id DESC`,[id,dia]);
