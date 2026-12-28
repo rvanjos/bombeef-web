@@ -335,15 +335,16 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
       </span>
     </div>
 
-    <div id="rec-aviso-dre" style="display:none;background:#fff8e1;border:1px solid #f59e0b;border-radius:8px;padding:12px 16px;margin-bottom:12px;font-size:12px;color:#856404">
+    <div id="rec-financeiro" class="card" style="padding:16px;margin-bottom:14px" aria-live="polite"></div>
+    <div hidden id="rec-aviso-dre" style="display:none;background:#fff8e1;border:1px solid #f59e0b;border-radius:8px;padding:12px 16px;margin-bottom:12px;font-size:12px;color:#856404">
       ⚠️ Sessão DRE não encontrada para este mês. Importe o extrato no DRE para ver a reconciliação completa.
     </div>
 
     <!-- Nota explicativa da diferença -->
-    <div id="rec-nota-diff" style="display:none;background:#fff8e1;border:1px solid #f59e0b;border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#856404"></div>
+    <div hidden id="rec-nota-diff" style="display:none;background:#fff8e1;border:1px solid #f59e0b;border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#856404"></div>
 
     <!-- Cards de resumo -->
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px" id="rec-cards">
+    <div hidden style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px" id="rec-cards">
       <div class="kpi azul"><div class="kpi-l">Vendido (Xmenu)</div><div class="kpi-v" id="rec-xmenu">—</div><div class="kpi-s" id="rec-xmenu-s"></div></div>
       <div class="kpi verde"><div class="kpi-l">Recebido (Extrato)</div><div class="kpi-v" id="rec-extrato">—</div><div class="kpi-s" id="rec-extrato-s"></div></div>
       <div class="kpi laranja"><div class="kpi-l">Diferença</div><div class="kpi-v" id="rec-diff">—</div><div class="kpi-s" id="rec-diff-s">a receber / em aberto</div></div>
@@ -397,7 +398,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
     </div>
 
     <!-- Breakdown: Formas de Pagamento Xmenu vs Extrato -->
-    <div class="card" style="padding:16px;margin-bottom:12px" id="rec-breakdown">
+    <div hidden class="card" style="padding:16px;margin-bottom:12px" id="rec-breakdown">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
         <div style="font-size:12px;font-weight:700;color:var(--text)">📊 Formas de Pagamento</div>
         <span style="font-size:10px;color:var(--muted)" id="rec-formas-hint"></span>
@@ -406,7 +407,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
     </div>
 
     <!-- Tabela por dia -->
-    <div class="card" id="rec-tabela-wrap">
+    <div hidden class="card" id="rec-tabela-wrap">
       <div style="overflow-x:auto"><table class="tbl">
         <thead><tr>
           <th>Data</th>
@@ -1107,19 +1108,29 @@ function abrirLancCaixa() {
 }
 
 // carregarReconciliacao: carrega dados de reconciliação para o mês selecionado
+let recSequencia=0;
 async function carregarReconciliacao() {
-  const mes = document.getElementById('rec-mes')?.value;
-  if (!mes) return;
-  // Reutiliza o carregar() com o mês selecionado
-  try {
-    const d = await api.get('/api/faturamento/resumo?mes=' + mes);
-    if (d.ok) renderKPIs(d.data);
-    const aviso = document.getElementById('rec-aviso-dre');
-    if (aviso) aviso.style.display = d.ok ? 'none' : '';
-  } catch(e) {
-    const aviso = document.getElementById('rec-aviso-dre');
-    if (aviso) aviso.style.display = '';
-  }
+ const mes=document.getElementById('rec-mes')?.value;
+ if(!mes)return;
+ const vez=++recSequencia, painel=document.getElementById('rec-financeiro');
+ painel.textContent='Carregando comparativo...';
+ try{
+ const [ano,m]=mes.split('-');
+ const d=await api.get('/api/faturamento/reconciliacao/'+encodeURIComponent(m+'/'+ano));
+ if(vez!==recSequencia)return;
+ if(!d.ok)throw Error(d.erro||'Não foi possível consultar.');
+ const c=d.comparativo,fmt=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+ painel.replaceChildren();
+ const add=(tag,t,p=painel)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e;};
+ add('h3','Comparativo financeiro — vendas × créditos bancários');
+ add('p','Cobertura de formas de pagamento: '+c.dias_com_formas+' de '+c.dias_total+' registros diários. '+(c.tem_extrato?'Créditos OFX classificados encontrados.':'Sem créditos OFX classificados no período.'));
+ const wrap=add('div','');wrap.style.overflowX='auto';
+ const table=add('table','',wrap);table.style.width='100%';
+ const head=add('tr','',table);['Meio','Vendido','Recebido','Saldo comparativo'].forEach(t=>add('th',t,head));
+ for(const l of c.linhas){const tr=add('tr','',table);[l.meio,c.dias_com_formas?fmt(l.vendido):'Sem dados',c.tem_extrato?fmt(l.recebido):'Sem dados',c.dias_com_formas&&c.tem_extrato?fmt(l.vendido-l.recebido):'—'].forEach(t=>add('td',t,tr));}
+ add('p','Valores agrupados por mês e descrição bancária. Não representam conciliação individual, taxas apuradas nem recebíveis vencidos. Créditos podem pertencer a vendas de outros períodos; repasses mistos exigem relatório da operadora.');
+ add('p','Para atualizar vendas, importe o relatório 205 do XMenu. Para atualizar créditos, importe e classifique o OFX no DRE.');
+ }catch(e){if(vez===recSequencia)painel.textContent=e.message||'Falha na consulta.';}
 }
 
 function imprimirFaturamento() {
