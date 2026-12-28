@@ -319,3 +319,5 @@ module.exports=function(pool){
   return r;
 };
 module.exports.registrar=registrar;
+
+module.exports.gravarCega=gravarCega;
