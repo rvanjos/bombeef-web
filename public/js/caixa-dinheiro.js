@@ -22,6 +22,7 @@
     if(f.saldoAnterior!==undefined)par(e,'Saldo anterior: '+dinheiro(f.saldoAnterior)+' · Novo saldo: '+dinheiro(f.saldoAtual),'muted');
     if(f.esperado!==undefined)par(e,'Esperado: '+dinheiro(f.esperado)+' · Diferença: '+dinheiro(f.diferenca),f.diferenca?'alerta':'ok');
     if(d.tipo==='ajuste_troco')par(e,'Troco de '+f.alvo+': '+dinheiro(f.anterior)+' → '+dinheiro(d.valor));
+    if(f.xmenu)par(e,'Origem XMenu: '+dinheiro(f.xmenu.valor)+' · Ajuste: '+dinheiro(f.xmenu.ajuste)+(f.xmenu.motivo?' · '+f.xmenu.motivo:''),'muted');
     if(f.troco!==undefined)par(e,'Troco reservado: '+dinheiro(f.troco));
     if(f.denominacoes)par(e,'Contagem: '+Object.entries(f.denominacoes).filter(([,q])=>q>0).sort((a,b)=>Number(b[0])-Number(a[0])).map(([d,q])=>q+' × '+dinheiro(d)).join(' · '),'muted');
     if(f.notas)par(e,'Notas altas contadas: '+f.notas);
@@ -181,6 +182,18 @@
     }
     if(['contagem','fechamento'].includes(tipo)){
       campo('liquido','Movimento líquido em dinheiro do PDV, sem sangrias (R$)');
+      if(tipo==='fechamento'){
+        const x=estado.xmenu;
+        if(x){
+          par($('campos'),'XMenu — vendas em dinheiro importadas: '+dinheiro(x.valor)+'. Não inclui ajustes de suprimentos ou outras saídas.','ok');
+          campo('fontePDV','Origem do movimento',{tipo:'lista',opcoes:['Manual','XMenu'],valor:'Manual'});
+          campo('ajustePDV','Ajuste líquido adicional (R$)',{valor:'0,00',opcional:true});
+          campo('motivoPDV','Motivo do ajuste (se houver)',{tipo:'texto',opcional:true});
+          const fonte=$('campos').querySelector('[name=fontePDV]'),aj=$('campos').querySelector('[name=ajustePDV]'),mot=$('campos').querySelector('[name=motivoPDV]'),liq=$('campos').querySelector('[name=liquido]');
+          const atualizar=()=>{const usa=fonte.value==='XMenu';aj.disabled=mot.disabled=!usa;liq.readOnly=usa;if(usa){try{liq.value=((x.valor+parse(aj.value||'0'))/100).toFixed(2).replace('.',',');}catch{liq.value='';}}};
+          fonte.addEventListener('change',atualizar);aj.addEventListener('input',atualizar);atualizar();
+        }else par($('campos'),'Sem relatório único de formas de pagamento para esta data. Use o movimento manual ou importe o relatório no módulo Faturamento.','muted');
+      }
       par($('campos'),'Vendas em dinheiro + suprimentos − devoluções e outras saídas, sem incluir troco inicial nem as sangrias que você registrou aqui.','muted');
     }
     if(tipo==='fechamento')campo('troco','Troco que ficará no caixa para a próxima abertura (R$)');
@@ -219,6 +232,7 @@
       for(const k of ['valor','troco','liquido'])if(k in campos)campos[k]=parse(campos[k]);
       const painel=$('campos').querySelector('.contagem-assistida');
       if(painel?.open)campos.denominacoes=Object.fromEntries([...painel.querySelectorAll('[data-denom]')].map(i=>[i.dataset.denom,Number(i.value||0)]));
+      if(campos.fontePDV==='XMenu'){campos.fontePDV='xmenu';campos.xmenuId=estado.xmenu.id;campos.xmenuValor=estado.xmenu.valor;campos.ajustePDV=parse(campos.ajustePDV||'0');}else{delete campos.fontePDV;delete campos.ajustePDV;delete campos.motivoPDV;}
       const payload={...campos,tipo:acao,dia:acao==='recebimento'?estado.hoje:estado.dia,origem:origem?.id,...(acao==='ajuste_troco'?{alvo:origem.alvo,valorAnterior:origem.valor}:{})};
       const chaveDados=JSON.stringify(payload);
       if(tentativa&&tentativa.dados!==chaveDados)
