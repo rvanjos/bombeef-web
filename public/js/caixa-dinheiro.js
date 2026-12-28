@@ -54,6 +54,18 @@
       const div=criar('div','','acoes');$('pendencias').append(div);
       for(const ab of abertos.slice(0,7))botao(div,data(ab.dia),()=>carregar(ab.dia));
     }
+    for(const p of estado.pedidos||[]){
+      const item=criar('article','','linha-registro');$('pendencias').append(item);
+      par(item,'Correção #'+p.id+' · '+nomes[p.tipo]+' · '+data(p.dia)+' · '+p.status,p.status==='pendente'?'alerta':'muted');
+      par(item,p.nome+' · '+dinheiro(p.anterior.valor)+' → '+dinheiro(p.proposta.valor));
+      if(p.tipo==='fechamento')par(item,'Troco: '+dinheiro(p.anterior.detalhes.troco)+' → '+dinheiro(p.proposta.detalhes.troco));
+      if(['contagem','fechamento'].includes(p.tipo))par(item,'PDV: '+dinheiro(p.anterior.detalhes.liquido)+' → '+dinheiro(p.proposta.detalhes.liquido));
+      par(item,p.justificativa);
+      if(estado.aprova&&p.status==='pendente')for(const status of ['aprovada','rejeitada'])botao(item,status==='aprovada'?'Aprovar':'Rejeitar',async()=>{
+        if(!confirm('Confirmar decisão: '+status+'?'))return;
+        try{const r=await api.post(url+'/correcoes/decidir',{id:p.id,status});if(!r.ok)throw Error(r.erro);await carregar();}catch(e){alert(e.message);}
+      });
+    }
     const resumo=$('caixa-resumo');
     par(resumo,fechamento?'Caixa fechado':abertura?'Caixa aberto':'Sem abertura para esta data',fechamento?'ok':'');
     const ajuste=alvo=>alvo&&eventos.find(x=>x.tipo==='ajuste_troco'&&x.origem_id===alvo.id);
@@ -113,6 +125,7 @@
     if(!sangrias.length)par($('sangrias'),'Nenhuma sangria para conferir.');
     for(const d of eventos){
       const item=criar('article','','linha-registro');$('historico').append(item);escrever(item,d);
+      if(estado.escritorio&&!['config','ajuste_troco'].includes(d.tipo)&&!(estado.pedidos||[]).some(p=>p.evento_id===d.id&&p.status==='pendente'))botao(item,'Solicitar correção',()=>abrir('correcao',d));
     }
     if(!eventos.length)par($('historico'),'Sem registros nesta data.');
   }
@@ -131,6 +144,16 @@
   }
   function abrir(tipo,s=null){
     acao=tipo;origem=s;tentativa=null;$('campos').replaceChildren();$('erro-form').hidden=true;
+    if(tipo==='correcao'){
+      $('titulo-modal').textContent='Solicitar correção';
+      $('ajuda').textContent=nomes[s.tipo]+' · valor atual: '+dinheiro(s.valor)+'. O saldo só muda após aprovação.';
+      const fmt=v=>(Number(v)/100).toFixed(2).replace('.',',');
+      campo('valor','Novo valor (R$)',{valor:fmt(s.valor)});
+      if(['contagem','fechamento'].includes(s.tipo))campo('liquido','Movimento líquido PDV (R$)',{valor:fmt(s.detalhes.liquido)});
+      if(s.tipo==='fechamento')campo('troco','Troco reservado (R$)',{valor:fmt(s.detalhes.troco)});
+      campo('justificativa','Justificativa obrigatória',{tipo:'texto'});
+      $('modal').showModal();return;
+    }
     $('titulo-modal').textContent=nomes[tipo];
     $('ajuda').textContent=tipo==='ajuste_troco'?'Valor atual: '+dinheiro(s.valor)+'. O registro original ficará no histórico.':tipo==='recebimento'?'Sangria #'+s.id+' · Saiu do caixa: '+dinheiro(s.valor)+'. Conte o que chegou e registre o valor real.':
       tipo==='entrada_escritorio'?'Saldo atual: '+dinheiro(estado.saldo.saldo)+'. Informe apenas o dinheiro novo recebido, sem repetir sangrias já registradas.':tipo==='conferencia_escritorio'?'Conte todo o dinheiro existente. Esta operação não altera o saldo.':
@@ -184,7 +207,7 @@
         throw Error('O registro anterior pode ter sido recebido. Reenvie os mesmos dados ou atualize e confira o histórico antes de mudar.');
       if(!tentativa)tentativa={dados:chaveDados,chave:crypto.randomUUID()};
       enviando=true;$('salvar').disabled=true;$('cancelar').disabled=true;
-      const res=await api.post(url,{...payload,chave:tentativa.chave});
+      const res=await api.post(acao==='correcao'?url+'/correcoes':url,{...payload,evento:origem?.id,chave:tentativa.chave});
       if(!res.ok){if(res.validacao)tentativa=null;throw Error(res.erro||'Não foi possível confirmar o registro.');}
       $('modal').close();await carregar();
       if(!$('conteudo').hidden)$('status').textContent='Registro salvo.';
