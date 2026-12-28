@@ -164,10 +164,6 @@
       fechamento:'Dinheiro contado no fechamento (R$)',recebimento:'Valor contado no escritório (R$)',sangria:'Valor retirado do caixa (R$)',
       inicio_escritorio:'Dinheiro já existente no escritório (R$)',entrada_escritorio:'Valor recebido (R$)',saida_escritorio:'Valor retirado do escritório (R$)',conferencia_escritorio:'Dinheiro contado no escritório (R$)'};
     campo('valor',rotulos[tipo],{valor:tipo==='config'&&estado.config?(estado.config.valor/100).toFixed(2).replace('.',','):''});
-    if(['contagem','fechamento'].includes(tipo)){
-      campo('liquido','Movimento líquido em dinheiro do PDV, sem sangrias (R$)');
-      par($('campos'),'Vendas em dinheiro + suprimentos − devoluções e outras saídas, sem incluir troco inicial nem as sangrias que você registrou aqui.','muted');
-    }
     if(['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo)){
       const painel=criar('details','','contagem-assistida');
       painel.append(criar('summary','Contar por cédulas e moedas (opcional)'));
