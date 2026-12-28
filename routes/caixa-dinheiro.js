@@ -26,6 +26,12 @@ const tiposEscritorio=['inicio_escritorio','recebimento','entrada_escritorio','s
 const tiposCaixa=['abertura','ajuste_troco','contagem','sangria','fechamento'];
 const retroativo=(u,dia,atual)=>u.perfil==='admin'&&atual.startsWith('2026-12-')&&dia.startsWith('2026-12-')&&dia<atual;
 
+const denominacoes=[20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1];
+function validarContagem(c,valor){
+  if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).length!==denominacoes.length||!denominacoes.every(d=>Object.hasOwn(c,d)&&Number.isSafeInteger(c[d])&&c[d]>=0&&c[d]<=10000))throw erro(400,'Contagem de cédulas e moedas inválida.');
+  if(denominacoes.reduce((s,d)=>s+d*c[d],0)!==valor)throw erro(400,'O total das cédulas e moedas não corresponde ao valor contado.');
+  return c;
+}
 const schema=`
 CREATE TABLE IF NOT EXISTS caixa_dinheiro_eventos (
  id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL,
@@ -251,6 +257,10 @@ async function registrar(pool,u,b){
         detalhes.diferenca=valor-detalhes.esperado;
         if(detalhes.diferenca!==0&&!detalhes.observacao)throw erro(400,'Explique a diferença na conferência do escritório.');
       }
+    }
+    if(b.denominacoes!==undefined){
+      if(!['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo))throw erro(400,'Contagem não aplicável a este movimento.');
+      detalhes.denominacoes=validarContagem(b.denominacoes,valor);
     }
     const {rows:[evento]}=await c.query(`INSERT INTO caixa_dinheiro_eventos(loja_id,dia,tipo,valor,usuario_id,origem_id,chave,detalhes)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,[id,dia,tipo,valor,u.id,origem,chave,JSON.stringify(detalhes)]);
