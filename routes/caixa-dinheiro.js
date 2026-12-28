@@ -319,9 +319,9 @@ async function registrar(pool,u,b){
       if(tipo==='saida_escritorio'){
         centavos(valor,1);
         detalhes.destino=texto(b.destino,180);
-        detalhes.motivo=texto(b.motivo,180);
+        detalhes.motivo=texto(b.motivo,180)||detalhes.destino;
         detalhes.retiradoPor=texto(b.retiradoPor,180);
-        if(!detalhes.destino||!detalhes.motivo||!detalhes.retiradoPor)throw erro(400,'Informe quem retirou o dinheiro, a finalidade e o destino.');
+        if(!detalhes.destino||!detalhes.motivo||!detalhes.retiradoPor)throw erro(400,'Informe quem retirou o dinheiro e justifique seu destino.');
         if(valor>Number(s.saldo))throw erro(409,'Não há saldo suficiente no escritório.');
         detalhes.referencia=texto(b.referencia,120);
       }
