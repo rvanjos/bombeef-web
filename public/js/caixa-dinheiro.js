@@ -17,8 +17,8 @@
   }
   function escrever(e,d){
     const f=d.detalhes||{};
-    par(e,(nomes[d.tipo]||d.tipo)+' · '+dinheiro(d.valor),'');
-    par(e,d.nome+' · '+hora(d.criado_em)+(d.origem_id?' · Sangria #'+d.origem_id:''),'muted');
+    const top=criar('div','','event-top');top.append(criar('strong',nomes[d.tipo]||d.tipo),criar('span',dinheiro(d.valor),'event-money'));e.append(top);
+    par(e,(d.nome||'Responsável não identificado')+' · '+hora(d.criado_em)+(d.origem_id?' · Origem #'+d.origem_id:''),'event-meta');
     if(f.saldoAnterior!==undefined)par(e,'Saldo anterior: '+dinheiro(f.saldoAnterior)+' · Novo saldo: '+dinheiro(f.saldoAtual),'muted');
     if(f.esperado!==undefined)par(e,'Esperado: '+dinheiro(f.esperado)+' · Diferença: '+dinheiro(f.diferenca),f.diferenca?'alerta':'ok');
     if(d.tipo==='ajuste_troco')par(e,'Troco de '+f.alvo+': '+dinheiro(f.anterior)+' → '+dinheiro(d.valor));
@@ -42,7 +42,7 @@
     }catch(e){if(vez===sequencia)$('status').textContent=e.message||'Não foi possível carregar.';}
   }
   function render(){
-    for(const id of ['pendencias','caixa-resumo','caixa-acoes','escritorio-resumo','escritorio-acoes','sangrias','historico'])$(id).replaceChildren();
+    for(const id of ['overview','approval-list','pendencias','caixa-resumo','caixa-acoes','escritorio-resumo','escritorio-acoes','sangrias','historico'])$(id).replaceChildren();
     const {eventos,sangrias,abertos,config}=estado;
     const atual=estado.hoje===estado.dia,abertura=eventos.find(e=>e.tipo==='abertura'),fechamento=eventos.find(e=>e.tipo==='fechamento');
     const contagem=eventos.find(e=>['contagem','fechamento','abertura'].includes(e.tipo));
@@ -56,23 +56,33 @@
       const div=criar('div','','acoes');$('pendencias').append(div);
       for(const ab of abertos.slice(0,7))botao(div,data(ab.dia),()=>carregar(ab.dia));
     }
-    for(const p of estado.pedidos||[]){
-      const item=criar('article','','linha-registro');$('pendencias').append(item);
+    const aprovacoes=(estado.pedidos||[]).filter(p=>p.status==='pendente');
+    $('approval-panel').hidden=!estado.escritorio;
+    if(estado.escritorio&&!aprovacoes.length)par($('approval-list'),'Nenhuma correção aguardando aprovação.','empty-state');
+    for(const p of aprovacoes){
+      const item=criar('article','','linha-registro');$('approval-list').append(item);
       par(item,'Correção #'+p.id+' · '+nomes[p.tipo]+' · '+data(p.dia)+' · '+p.status,p.status==='pendente'?'alerta':'muted');
       par(item,p.nome+' · '+dinheiro(p.anterior.valor)+' → '+dinheiro(p.proposta.valor));
       if(p.tipo==='fechamento')par(item,'Troco: '+dinheiro(p.anterior.detalhes.troco)+' → '+dinheiro(p.proposta.detalhes.troco));
       if(['contagem','fechamento'].includes(p.tipo))par(item,'PDV: '+dinheiro(p.anterior.detalhes.liquido)+' → '+dinheiro(p.proposta.detalhes.liquido));
       par(item,p.justificativa);
-      if(estado.aprova&&p.status==='pendente')for(const status of ['aprovada','rejeitada'])botao(item,status==='aprovada'?'Aprovar':'Rejeitar',async()=>{
+      const acoes=criar('div','','acoes');item.append(acoes);
+      if(estado.aprova&&p.status==='pendente')for(const status of ['aprovada','rejeitada'])botao(acoes,status==='aprovada'?'Aprovar':'Rejeitar',async()=>{
         if(!confirm('Confirmar decisão: '+status+'?'))return;
         try{const r=await api.post(url+'/correcoes/decidir',{id:p.id,status});if(!r.ok)throw Error(r.erro);await carregar();}catch(e){alert(e.message);}
       });
     }
     const resumo=$('caixa-resumo');
-    par(resumo,fechamento?'Caixa fechado':abertura?'Caixa aberto':'Sem abertura para esta data',fechamento?'ok':'');
+    par(resumo,fechamento?'Fechado':estado.cega?'Fechamento em andamento':abertura?'Aberto':'Sem abertura', 'status-pill '+(fechamento||abertura&&!estado.cega?'good':estado.cega?'warn':''));
     const ajuste=alvo=>alvo&&eventos.find(x=>x.tipo==='ajuste_troco'&&x.origem_id===alvo.id);
     const trocoInicial=ajuste(abertura)?.valor??abertura?.valor;
     const trocoFinal=ajuste(fechamento)?.valor??fechamento?.detalhes.troco;
+    const card=(label,valor,nota,classe='')=>{const el=criar('div','','overview-item '+classe);$('overview').append(el);par(el,label,'k-label');el.append(criar('strong',valor));par(el,nota,'muted');};
+    card('Situação do caixa',fechamento?'Fechado':estado.cega?'Em fechamento':abertura?'Aberto':'Sem abertura',data(estado.dia),fechamento||abertura&&!estado.cega?'good':estado.cega?'attention':'');
+    card('Troco inicial',abertura?dinheiro(trocoInicial):'—','Valor registrado na abertura');
+    if(estado.escritorio)card('Saldo no escritório',Number(estado.saldo?.inicializado)?dinheiro(estado.saldo.saldo):'—','Saldo atual registrado');
+    if(estado.escritorio){card('Aprovações pendentes',String(aprovacoes.length),'Solicitações de todas as datas',aprovacoes.length?'attention':'good');$('hist-gerencial').textContent='Histórico e aprovações'+(aprovacoes.length?' ('+aprovacoes.length+')':'');}
+    else card('Sangrias pendentes',String(pendentes.length),'Aguardando recebimento',pendentes.length?'attention':'good');
     if(abertura)par(resumo,'Troco inicial: '+dinheiro(trocoInicial));
     if(fechamento)par(resumo,'Troco reservado vigente: '+dinheiro(trocoFinal));
     if(config)par(resumo,'Limite de dinheiro no caixa: '+dinheiro(config.valor),'muted');
@@ -90,7 +100,7 @@
       const estimado=contagem.valor-depois.reduce((s,e)=>s+e.valor,0);
       if(estimado>=config.valor)par(resumo,'Limite atingido na última conferência, descontadas as sangrias posteriores. Registre a sangria.','alerta');
     }
-    const add=(pai,rotulo,tipo)=>botao($(pai),rotulo,()=>abrir(tipo),'principal');
+    const add=(pai,rotulo,tipo)=>botao($(pai),rotulo,()=>abrir(tipo),['abertura','cega','fechamento','entrada_escritorio','inicio_escritorio'].includes(tipo)?'principal':'');
     if(!abertura&&atual)add('caixa-acoes','Abrir com troco','abertura');
     if(estado.trocoRetroativo){
       if(!abertura)add('caixa-acoes','Lançar troco anterior','abertura');
@@ -107,7 +117,11 @@
     $('escritorio').hidden=!estado.escritorio;
     if(estado.escritorio){
       const iniciado=Number(estado.saldo.inicializado)>0;
-      par($('escritorio-resumo'),iniciado?'Saldo atual registrado: '+dinheiro(estado.saldo.saldo):'Informe o dinheiro que já existe no escritório para começar.');
+      par($('escritorio-resumo'),iniciado?'Saldo atual registrado':'Informe o dinheiro que já existe no escritório para começar.','muted');
+      if(iniciado)par($('escritorio-resumo'),dinheiro(estado.saldo.saldo),'saldo-hero');
+      const ultima=eventos.find(e=>e.tipo==='conferencia_escritorio');
+      if(ultima)par($('escritorio-resumo'),'Conferência do dia: '+dinheiro(ultima.valor)+' · '+ultima.nome+' · '+hora(ultima.criado_em),'muted');
+      else par($('escritorio-resumo'),'Nenhuma conferência do escritório nesta data.','muted');
       if(atual){
         if(!iniciado)add('escritorio-acoes','Registrar saldo inicial','inicio_escritorio');
         if(iniciado){add('escritorio-acoes','Registrar entrada','entrada_escritorio');add('escritorio-acoes','Registrar saída','saida_escritorio');add('escritorio-acoes','Conferir escritório','conferencia_escritorio');}
@@ -117,7 +131,8 @@
     for(const s of sangrias){
       const item=criar('article','','linha-registro');$('sangrias').append(item);
       const estadoS=s.recebido===null?'Aguardando entrada':s.recebido===s.valor?'Conciliada':'Valor divergente';
-      par(item,'#'+s.id+' · '+dinheiro(s.valor)+' · '+estadoS,s.recebido===s.valor?'ok':'');
+      const top=criar('div','','event-top');top.append(criar('strong','Sangria #'+s.id),criar('span',dinheiro(s.valor),'event-money'));item.append(top);
+      par(item,estadoS,'status-pill '+(s.recebido===null?'warn':s.recebido===s.valor?'good':'bad'));
       par(item,s.nome+' · '+hora(s.criado_em)+' · PDV: '+s.detalhes.referencia+' · '+s.detalhes.motivo,'muted');
       if(s.detalhes.observacao)par(item,s.detalhes.observacao,'muted');
       if(s.recebido===null&&estado.escritorio&&Number(estado.saldo.inicializado)>0)
@@ -127,12 +142,12 @@
         if(s.recebido!==s.valor){par(item,'Diferença: '+dinheiro(s.recebido-s.valor),'alerta');par(item,s.conferido?.observacao||'');}
       }
     }
-    if(!sangrias.length)par($('sangrias'),'Nenhuma sangria para conferir.');
+    if(!sangrias.length)par($('sangrias'),'Nenhuma sangria registrada ou aguardando conferência.','empty-state');
     for(const d of eventos){
       const item=criar('article','','linha-registro');$('historico').append(item);escrever(item,d);
       if(estado.escritorio&&!['config','ajuste_troco'].includes(d.tipo)&&!(estado.pedidos||[]).some(p=>p.evento_id===d.id&&p.status==='pendente'))botao(item,'Solicitar correção',()=>abrir('correcao',d));
     }
-    if(!eventos.length)par($('historico'),'Sem registros nesta data.');
+    if(!eventos.length)par($('historico'),'Sem registros nesta data.','empty-state');
   }
   let histSeq=0,histData=null;
   function abaHist(ativa){
@@ -196,6 +211,7 @@
       }));
     }
   }
+  $('approval-open').onclick=()=>{$('hist-tipo').value='correcoes';abaHist(true);};
   $('hist-operacao').onclick=()=>abaHist(false);$('hist-gerencial').onclick=()=>abaHist(true);$('hist-buscar').onclick=consultarHist;$('hist-tipo').onchange=renderHist;
   function campo(nome,rotulo,{tipo='moeda',opcoes=[],opcional=false,valor=''}={}){
     const label=criar('label',rotulo,'campo');
