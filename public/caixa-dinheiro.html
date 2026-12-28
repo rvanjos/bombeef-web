@@ -9,6 +9,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f4f0;color:#24201d;font:14px/1.5 Arial,sans-serif}main{max-width:1150px;margin:auto;padding:18px}h1,h2,p{margin:0 0 7px}h1{color:#8b0000}h2{font-size:18px}small,.muted{color:#655c54}.linha,.acoes{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.linha{justify-content:space-between}.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.card{background:#fff;border:1px solid #e4dcd6;border-radius:12px;padding:15px;margin:12px 0}.linha-registro{border-top:1px solid #eee5de;padding:10px 0;overflow-wrap:anywhere}.alerta,.falha{padding:9px 12px;border-radius:8px;margin:8px 0;background:#fff0d8;color:#714600}.falha{background:#ffecec;color:#8b0000}.ok{color:#17653d}.acoes{margin:9px 0}button,input,select,textarea{font:inherit;min-height:42px;border:1px solid #cfc4bb;border-radius:8px;background:#fff;color:inherit;padding:8px 10px}button{cursor:pointer;font-weight:700}button.principal{background:#8b0000;border-color:#8b0000;color:#fff}button:disabled{opacity:.6;cursor:wait}dialog{width:min(96%,540px);max-height:92dvh;border:1px solid #dfd4cb;border-radius:12px;color:inherit;padding:18px}dialog::backdrop{background:#0007}label.campo{display:grid;gap:4px;margin:10px 0}label.campo input,label.campo textarea,label.campo select{width:100%}[hidden]{display:none!important}@media(max-width:600px){main{padding:12px}input,select,textarea{font-size:16px}}
 .contagem-assistida{border:1px solid #e4dcd6;border-radius:10px;padding:10px;margin:10px 0}.contagem-assistida summary{cursor:pointer;font-weight:700}.grade-denominacoes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.grade-denominacoes .campo{margin:3px 0}.grade-denominacoes input{min-width:0}.contagem-assistida .ok{font-weight:700;margin-top:10px}
+.hist-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0}.hist-kpi{padding:12px;border:1px solid #e4dcd6;border-radius:10px;background:#faf8f6}.hist-kpi strong{display:block;font-size:21px;color:#8b0000}.hist-table{overflow-x:auto}.hist-table table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}.hist-table th,.hist-table td{padding:9px;border-bottom:1px solid #eee5de;vertical-align:top}.hist-table th{background:#f7f4f0;white-space:nowrap}.hist-table td{min-width:85px}.hist-table details{min-width:140px}.hist-table summary{cursor:pointer;color:#8b0000}.hist-nav{border-bottom:1px solid #e4dcd6;padding-bottom:8px}.hist-nav button[aria-pressed=true]{background:#8b0000;color:white;border-color:#8b0000}.hist-filtros label{display:grid;gap:3px}.hist-filtros{align-items:end}
 </style>
 </head>
 <body>
@@ -19,13 +20,19 @@
   </header>
   <p id="status" role="status">Carregando…</p>
   <div id="conteudo" hidden>
-    <div id="pendencias"></div>
+    <nav id="hist-nav" class="acoes hist-nav" hidden aria-label="Área de caixa"><button id="hist-operacao" aria-pressed="true">Operação diária</button><button id="hist-gerencial" aria-pressed="false">Histórico e aprovações</button></nav>
+    <div id="hist-area" hidden>
+      <section class="card"><h2>Histórico gerencial</h2><p class="muted">Conferências, movimentações, divergências e trilha de alterações da loja selecionada.</p>
+      <div class="acoes hist-filtros"><label>De<input type="date" id="hist-inicio"></label><label>Até<input type="date" id="hist-fim"></label><label>Exibir<select id="hist-tipo"><option value="todos">Todos os registros</option><option value="conferencias">Conferências e fechamentos</option><option value="caixa">Caixa da frente</option><option value="escritorio">Escritório</option><option value="divergencias">Divergências</option><option value="correcoes">Alterações e aprovações</option></select></label><button class="principal" id="hist-buscar">Consultar</button></div>
+      <p id="hist-status" role="status"></p><div id="hist-kpis" class="hist-kpis"></div><div id="hist-resultados"></div></section>
+    </div>
+    <div id="operacao-area"><div id="pendencias"></div>
     <div class="grade">
       <section class="card"><h2>1. Caixa da frente</h2><div id="caixa-resumo"></div><div class="acoes" id="caixa-acoes"></div></section>
       <section class="card" id="escritorio" hidden><h2>2. Dinheiro no escritório</h2><div id="escritorio-resumo"></div><div class="acoes" id="escritorio-acoes"></div></section>
     </div>
     <section class="card"><h2>Conciliação das sangrias</h2><p class="muted">Mostra as sangrias da data selecionada e as que ainda aguardam conferência de qualquer dia.</p><div id="sangrias"></div></section>
-    <section class="card"><h2>Histórico do dia</h2><div id="historico"></div></section>
+    <section class="card"><h2>Histórico do dia</h2><div id="historico"></div></section></div>
   </div>
 </main>
 <dialog id="modal" aria-labelledby="titulo-modal">
@@ -36,6 +43,6 @@
     <div class="acoes"><button type="button" id="cancelar">Cancelar</button><button class="principal" id="salvar">Confirmar registro</button></div>
   </form>
 </dialog>
-<script src="/js/caixa-dinheiro.js?v=xmenu-v1"></script>
+<script src="/js/caixa-dinheiro.js?v=historico-gerencial-v1"></script>
 </body>
 </html>

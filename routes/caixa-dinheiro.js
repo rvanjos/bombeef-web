@@ -182,6 +182,28 @@ async function consultar(c,u,dia){
   const xmenu=cega?await vendasDinheiroXMenu(c,id,dia):null;
   return {xmenu,cega:cega||null,pedidos,aprova:u.perfil==='admin',dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
 }
+async function historicoGerencial(c,u,q){
+ if(!escritorio(u))throw erro(403,'Histórico restrito à gerência e administração.');
+ const fim=data(q.fim||hoje()), inicio=data(q.inicio||fim.slice(0,8)+'01'), id=u.lojaId;
+ if(inicio>fim||(Date.parse(fim)-Date.parse(inicio))/86400000>92)throw erro(400,'Selecione um período de até 93 dias.');
+ const args=[id,inicio,fim];
+ const {rows:eventos}=await c.query(`SELECT e.id,e.dia::text,e.tipo,e.valor,e.detalhes,e.criado_em,e.origem_id,e.usuario_id,u.nome
+ FROM caixa_dinheiro_eventos e LEFT JOIN usuarios u ON u.id=e.usuario_id
+ WHERE e.loja_id=$1 AND e.dia BETWEEN $2 AND $3 ORDER BY e.dia DESC,e.id DESC`,args);
+ const {rows:cegas}=await c.query(`SELECT c.dia::text,c.valor,c.denominacoes,c.usuario_id,c.criado_em,u.nome
+ FROM caixa_contagem_cega c LEFT JOIN usuarios u ON u.id=c.usuario_id
+ WHERE c.loja_id=$1 AND c.dia BETWEEN $2 AND $3 ORDER BY c.dia DESC`,args);
+ const {rows:pedidos}=await c.query(`SELECT p.*,e.tipo,e.dia::text,u.nome,v.nome AS decisor_nome
+ FROM caixa_dinheiro_correcoes p JOIN caixa_dinheiro_eventos e ON e.loja_id=p.loja_id AND e.id=p.evento_id
+ LEFT JOIN usuarios u ON u.id=p.solicitante LEFT JOIN usuarios v ON v.id=p.decisor
+ WHERE p.loja_id=$1 AND (e.dia BETWEEN $2 AND $3 OR (p.criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN $2 AND $3 OR (p.decidido_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN $2 AND $3 OR p.status='pendente')
+ ORDER BY p.id DESC`,args);
+ const {rows:[saldo]}=await c.query(saldoSQL,[id]);
+ const {rows:[anterior]}=await c.query(`SELECT COALESCE(SUM(CASE WHEN tipo='saida_escritorio' THEN -valor ELSE valor END),0) AS saldo,
+ COUNT(*) FILTER(WHERE tipo='inicio_escritorio') AS inicializado FROM caixa_dinheiro_eventos
+ WHERE loja_id=$1 AND dia<$2 AND tipo IN ('inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio')`,[id,inicio]);
+ return {inicio,fim,eventos,cegas,pedidos,saldo,anterior,aprova:u.perfil==='admin'};
+}
 async function registrar(pool,u,b){
   const tipo=b.tipo,id=u.lojaId,chave=b.chave;
   if(![...tiposCaixa,...tiposEscritorio].includes(tipo))throw erro(400,'Movimento inválido.');
@@ -331,6 +353,7 @@ module.exports=function(pool){
       res.status(e.status||500).json({ok:false,validacao:Boolean(e.status),erro:e.status?e.message:'Não foi possível concluir a operação.'});
     }
   };
+  r.get('/historico',responder(req=>historicoGerencial(pool,req.user,req.query)));
   r.get('/',responder(req=>consultar(pool,req.user,data(req.query.dia||hoje()))));
   r.post('/',responder(req=>registrar(pool,req.user,req.body||{})));
   r.post('/contagem-cega',responder(req=>gravarCega(pool,req.user,req.body||{})));

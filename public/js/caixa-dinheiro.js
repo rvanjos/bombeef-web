@@ -101,6 +101,9 @@
       if(atual&&!estado.cega){add('caixa-acoes','Conferir dinheiro','contagem');add('caixa-acoes','Registrar sangria','sangria');}
       if(estado.cega){par(resumo,'Contagem bloqueada: '+dinheiro(estado.cega.valor),'ok');add('caixa-acoes','Concluir fechamento','fechamento');}else add('caixa-acoes','Iniciar fechamento cego','cega');
     }
+    $('hist-nav').hidden=!estado.escritorio;
+    if(!estado.escritorio){histSeq++;histData=null;$('hist-kpis').replaceChildren();$('hist-resultados').replaceChildren();abaHist(false);}
+    $('hist-inicio').max=$('hist-fim').max=estado.hoje;
     $('escritorio').hidden=!estado.escritorio;
     if(estado.escritorio){
       const iniciado=Number(estado.saldo.inicializado)>0;
@@ -131,6 +134,69 @@
     }
     if(!eventos.length)par($('historico'),'Sem registros nesta data.');
   }
+  let histSeq=0,histData=null;
+  function abaHist(ativa){
+    if(ativa&&!estado?.escritorio)return;
+    $('hist-area').hidden=!ativa;$('operacao-area').hidden=ativa;
+    $('hist-operacao').setAttribute('aria-pressed',String(!ativa));$('hist-gerencial').setAttribute('aria-pressed',String(ativa));
+    if(ativa){if(!$('hist-fim').value){$('hist-fim').value=estado.hoje;$('hist-inicio').value=estado.hoje.slice(0,8)+'01';}consultarHist();}
+  }
+  async function consultarHist(){
+    if(!estado?.escritorio)return;
+    const vez=++histSeq;histData=null;$('hist-kpis').replaceChildren();$('hist-resultados').replaceChildren();$('hist-status').textContent='Consultando…';
+    try{
+      const r=await api.get(url+'/historico?inicio='+encodeURIComponent($('hist-inicio').value)+'&fim='+encodeURIComponent($('hist-fim').value));
+      if(vez!==histSeq)return;if(!r.ok)throw Error(r.erro);histData=r.data;renderHist();$('hist-status').textContent='';
+    }catch(e){if(vez===histSeq)$('hist-status').textContent=e.message||'Não foi possível consultar o histórico.';}
+  }
+  function renderHist(){
+    if(!histData)return;
+    const h=histData,k=$('hist-kpis'),out=$('hist-resultados');k.replaceChildren();out.replaceChildren();
+    const ev=h.eventos,conf=ev.filter(e=>['contagem','fechamento','conferencia_escritorio'].includes(e.tipo));
+    const divs=ev.filter(e=>Number(e.detalhes?.diferenca||0)!==0);
+    const mov=ev.filter(e=>['inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio'].includes(e.tipo));
+    const pend=h.pedidos.filter(p=>p.status==='pendente');
+    const ultimo=ev.find(e=>['contagem','fechamento','abertura'].includes(e.tipo));
+    const cega=h.cegas[0], cegaMaisRecente=cega&&(!ultimo||new Date(cega.criado_em)>new Date(ultimo.criado_em));
+    const saldoFim=Number(h.anterior.saldo)+mov.reduce((a,e)=>a+(e.tipo==='saida_escritorio'?-e.valor:e.valor),0);
+    const indicador=(titulo,valor,nota)=>{const d=criar('div','','hist-kpi');k.append(d);par(d,titulo,'muted');d.append(criar('strong',valor));if(nota)par(d,nota,'muted');};
+    indicador('Último valor contado / abertura',cegaMaisRecente?dinheiro(cega.valor):ultimo?dinheiro(ultimo.valor):'—',cegaMaisRecente?'Contagem cega · '+data(cega.dia):ultimo?nomes[ultimo.tipo]+' · '+data(ultimo.dia):'Sem registro no período');
+    indicador('Escritório — saldo no fim do período',Number(h.anterior.inicializado)||mov.some(e=>e.tipo==='inicio_escritorio')?dinheiro(saldoFim):'—','Saldo atual: '+(Number(h.saldo.inicializado)?dinheiro(h.saldo.saldo):'não inicializado'));
+    indicador('Conferências realizadas',String(conf.length),'Contagens, fechamentos e escritório');
+    indicador('Divergências registradas',String(divs.length),'Sobras: '+dinheiro(divs.reduce((a,e)=>a+Math.max(0,Number(e.detalhes.diferenca)),0))+' · Faltas: '+dinheiro(divs.reduce((a,e)=>a+Math.max(0,-Number(e.detalhes.diferenca)),0)));
+    indicador('Correções pendentes',String(pend.length),'Inclui solicitações anteriores ao período');
+    const filtro=$('hist-tipo').value;
+    function tabela(titulo,headers,rows){
+      out.append(criar('h2',titulo));if(!rows.length){par(out,'Nenhum registro encontrado.','muted');return null;}
+      const w=criar('div','','hist-table'),t=criar('table',''),th=criar('thead',''),tr=criar('tr',''),tb=criar('tbody','');w.append(t);t.append(th,tb);th.append(tr);out.append(w);
+      for(const v of headers)tr.append(criar('th',v));
+      for(const vals of rows){const row=criar('tr','');tb.append(row);for(const v of vals){const td=criar('td','');if(v instanceof Node)td.append(v);else td.textContent=v;row.append(td);}}
+      return tb;
+    }
+    const valor=v=>v===undefined||v===null?'—':dinheiro(v);
+    if(filtro!=='correcoes'){
+      const lista=ev.filter(e=>filtro==='todos'||filtro==='conferencias'&&conf.includes(e)||filtro==='divergencias'&&divs.includes(e)||filtro==='caixa'&&['abertura','ajuste_troco','contagem','sangria','fechamento'].includes(e.tipo)||filtro==='escritorio'&&!['abertura','ajuste_troco','contagem','sangria','fechamento'].includes(e.tipo));
+      tabela('Movimentações e conferências',['Data / hora','Registro','Valor','Esperado','Diferença','Saldo escritório','Responsável','Detalhes'],lista.map(e=>{
+        const f=e.detalhes||{},det=criar('details','');det.append(criar('summary','Ver registro #'+e.id));escrever(det,e);
+        const diff=criar('span',valor(f.diferenca),Number(f.diferenca)?'alerta':'');
+        return [data(e.dia)+' · '+hora(e.criado_em),nomes[e.tipo]||e.tipo,valor(e.valor),valor(f.esperado),diff,valor(f.saldoAtual),e.nome||'Usuário #'+e.usuario_id,det];
+      }));
+      if(['todos','conferencias','caixa'].includes(filtro))tabela('Contagens cegas originais',['Data','Contado','Responsável','Registro','Situação'],h.cegas.map(c=>[data(c.dia),dinheiro(c.valor),c.nome||'Usuário #'+c.usuario_id,hora(c.criado_em),ev.some(e=>e.dia===c.dia&&e.tipo==='fechamento')?'Fechamento registrado':'Aguardando conclusão']));
+    }
+    if(['todos','correcoes'].includes(filtro)){
+      tabela('Alterações e aprovações',['Data do lançamento','Alteração','Solicitante','Justificativa','Decisão','Ações'],h.pedidos.map(p=>{
+        const d=criar('details','');d.append(criar('summary',dinheiro(p.anterior.valor)+' → '+dinheiro(p.proposta.valor)));
+        for(const [ch,rot] of [['troco','Troco'],['liquido','PDV']])if(p.anterior.detalhes?.[ch]!==undefined||p.proposta.detalhes?.[ch]!==undefined)par(d,rot+': '+valor(p.anterior.detalhes?.[ch])+' → '+valor(p.proposta.detalhes?.[ch]));
+        const a=criar('div','','acoes');if(h.aprova&&p.status==='pendente')for(const status of ['aprovada','rejeitada'])botao(a,status==='aprovada'?'Aprovar':'Rejeitar',async()=>{
+          if(!confirm('Confirmar decisão sobre a correção #'+p.id+'?'))return;
+          for(const b of a.querySelectorAll('button'))b.disabled=true;
+          try{const r=await api.post(url+'/correcoes/decidir',{id:p.id,status});if(!r.ok)throw Error(r.erro);await carregar();await consultarHist();}catch(e){alert(e.message);for(const b of a.querySelectorAll('button'))b.disabled=false;}
+        });else a.textContent='—';
+        return [data(p.dia)+' · #'+p.evento_id,d,(p.nome||'Usuário #'+p.solicitante)+' · '+hora(p.criado_em),p.justificativa,p.status+(p.decidido_em?' · '+(p.decisor_nome||'Usuário #'+p.decisor)+' · '+hora(p.decidido_em):''),a];
+      }));
+    }
+  }
+  $('hist-operacao').onclick=()=>abaHist(false);$('hist-gerencial').onclick=()=>abaHist(true);$('hist-buscar').onclick=consultarHist;$('hist-tipo').onchange=renderHist;
   function campo(nome,rotulo,{tipo='moeda',opcoes=[],opcional=false,valor=''}={}){
     const label=criar('label',rotulo,'campo');
     const el=document.createElement(tipo==='lista'?'select':'input');el.name=nome;el.required=!opcional;
