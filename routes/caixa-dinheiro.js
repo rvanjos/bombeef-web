@@ -68,7 +68,7 @@ const schemaCorrecoes=`
 CREATE TABLE IF NOT EXISTS caixa_contagem_cega (loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL, valor INTEGER NOT NULL CHECK(valor>=0), denominacoes JSONB, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), criado_em TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(loja_id,dia));
 ALTER TABLE caixa_contagem_cega ENABLE ROW LEVEL SECURITY;
 ALTER TABLE caixa_contagem_cega FORCE ROW LEVEL SECURITY;
-DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='caixa_contagem_cega' AND policyname='caixa_cega_loja') THEN CREATE POLICY caixa_cega_loja ON caixa_contagem_cega USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int); END IF; END $;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='caixa_contagem_cega' AND policyname='caixa_cega_loja') THEN CREATE POLICY caixa_cega_loja ON caixa_contagem_cega USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int); END IF; END $$;
 
 CREATE TABLE IF NOT EXISTS caixa_dinheiro_correcoes (
  id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL, evento_id INTEGER NOT NULL,
@@ -81,11 +81,11 @@ CREATE TABLE IF NOT EXISTS caixa_dinheiro_correcoes (
 CREATE UNIQUE INDEX IF NOT EXISTS caixa_correcao_pendente ON caixa_dinheiro_correcoes(loja_id,evento_id) WHERE status='pendente';
 ALTER TABLE caixa_dinheiro_correcoes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE caixa_dinheiro_correcoes FORCE ROW LEVEL SECURITY;
-DO $ BEGIN
+DO $$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='caixa_dinheiro_correcoes' AND policyname='caixa_correcao_loja') THEN
  CREATE POLICY caixa_correcao_loja ON caixa_dinheiro_correcoes USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int);
  END IF;
-END $;
+END $$;
 `;
 const corrigiveis=['abertura','contagem','sangria','fechamento','inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio','conferencia_escritorio'];
 function propostaCorrecao(e,b){
