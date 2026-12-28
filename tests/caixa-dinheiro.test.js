@@ -1,13 +1,16 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict');
-const {registrar}=require('../routes/caixa-dinheiro');
+const {registrar,gravarCega}=require('../routes/caixa-dinheiro');
 const dia=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const operador={id:10,lojaId:1,perfil:'caixa'},gerente={id:20,lojaId:1,perfil:'gerente_operacional'};
 function fixture(){
-  const eventos=[];
+  const eventos=[],cegas=[];
   const client={release(){},async query(q,p){
     if(/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
     const loja=eventos.filter(e=>e.loja_id===p[0]);
+    if(q.includes('INSERT INTO caixa_contagem_cega')){if(!cegas.some(x=>x.loja_id===p[0]&&x.dia===p[1]))cegas.push({loja_id:p[0],dia:p[1],valor:p[2],denominacoes:p[3]?JSON.parse(p[3]):null,usuario_id:p[4]});return {rows:[]};}
+    if(q.includes('FROM caixa_contagem_cega'))return {rows:cegas.filter(x=>x.loja_id===p[0]&&x.dia===p[1])};
+    if(q.includes("tipo IN ('abertura','fechamento')"))return {rows:loja.filter(x=>x.dia===p[1]&&['abertura','fechamento'].includes(x.tipo))};
     if(q.includes('chave=$2'))return {rows:loja.filter(e=>e.chave===p[1])};
     if(q.includes("tipo IN ('abertura','ajuste_troco','sangria','fechamento')"))return {rows:loja.filter(e=>e.dia===p[1]).reverse().map(e=>({...e,origem_id:e.origem}))};
     if(q.includes("lower(detalhes->>'referencia')"))return {rows:loja.filter(e=>e.dia===p[1]&&e.detalhes.referencia===p[2])};
@@ -21,10 +24,10 @@ function fixture(){
     throw Error(q);
   }};
   const pool={connect:async()=>client};
-  return {eventos,lan: (u,tipo,valor,extra={})=>registrar(pool,u,{dia,tipo,valor,chave:require('node:crypto').randomUUID(),...extra})};
+  return {eventos,cega:(u,valor,extra={})=>gravarCega(pool,u,{dia,valor,...extra}),lan: (u,tipo,valor,extra={})=>registrar(pool,u,{dia,tipo,valor,chave:require('node:crypto').randomUUID(),...extra})};
 }
 test('sangria, recebimento com diferença, depósito e fechamento são eventos distintos por loja',async()=>{
-  const {lan,eventos}=fixture();
+  const {lan,eventos,cega}=fixture();
   await a.rejects(lan(operador,'sangria',100,{referencia:'PDV 14'}),{status:409});
   await lan(operador,'abertura',10000);
   await a.rejects(lan(operador,'abertura',10000),{status:409});
@@ -46,6 +49,10 @@ test('sangria, recebimento com diferença, depósito e fechamento são eventos d
   await lan(gerente,'config',30000);
   const c=await lan(operador,'contagem',12000,{liquido:32000});
   a.equal(c.detalhes.esperado,12000);
+  await a.rejects(lan(operador,'fechamento',12000,{liquido:32000,troco:12000}),{status:409});
+  await cega(operador,12000);
+  await a.rejects(cega(operador,12001),{status:409});
+  await a.rejects(lan(operador,'fechamento',12001,{liquido:32000,troco:12000}),{status:409});
   const f=await lan(operador,'fechamento',12000,{liquido:32000,troco:12000});
   a.equal(f.detalhes.esperado,12000);a.equal(f.detalhes.diferenca,0);
   await a.rejects(lan(operador,'sangria',1,{referencia:'PDV 15',motivo:'Outro'}),{status:409});
@@ -54,7 +61,7 @@ test('sangria, recebimento com diferença, depósito e fechamento são eventos d
 
 test('só admin pode lançar e corrigir troco anterior de dezembro durante a janela, sem sobrescrever o histórico',async t=>{
   t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-20T15:00:00Z')});
-  const {lan,eventos}=fixture();
+  const {lan,eventos,cega}=fixture();
   const admin={...gerente,perfil:'admin'}, pass={dia:'2026-12-19',observacao:'Fechamento PDV 284'};
   await a.rejects(lan(gerente,'abertura',11800,pass),{status:400});
   await a.rejects(lan(admin,'abertura',11800,{...pass,observacao:''}),{status:400});
@@ -65,6 +72,7 @@ test('só admin pode lançar e corrigir troco anterior de dezembro durante a jan
   a.equal(ajuste.origem,antes.id);a.equal(ajuste.detalhes.anterior,11800);a.equal(antes.valor,11800);
   await a.rejects(lan(admin,'ajuste_troco',11900,{...pass,alvo:'abertura',valorAnterior:11800}),{status:409});
   await a.rejects(lan({...admin,lojaId:2},'ajuste_troco',11850,{...pass,alvo:'abertura',valorAnterior:11800}),{status:404});
+  await cega(admin,11850,pass);
   const fim=await lan(admin,'fechamento',11850,{...pass,troco:11850,liquido:0});
   a.equal(fim.detalhes.esperado,11850);
   const final=await lan(admin,'ajuste_troco',11800,{...pass,alvo:'fechamento',valorAnterior:11850});
@@ -77,7 +85,7 @@ test('só admin pode lançar e corrigir troco anterior de dezembro durante a jan
 });
 
 test('entrada avulsa acumula saldo, preserva conferência e isola lojas',async()=>{
-  const {lan,eventos}=fixture();
+  const {lan,eventos,cega}=fixture();
   await lan(gerente,'inicio_escritorio',500);
   await lan({...gerente,lojaId:2},'inicio_escritorio',100);
   await a.rejects(lan(operador,'entrada_escritorio',30000,{motivo:'Fechamento'}),{status:403});
