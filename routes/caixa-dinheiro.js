@@ -105,6 +105,7 @@ async function correcoes(pool,u,b,decidir=false){
  const motivo=texto(b.justificativa);if(!motivo)throw erro(400,'Informe a justificativa.');
  const {rows:[e]}=await c.query('SELECT * FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND id=$2',[id,b.evento]);
  if(!e||!corrigiveis.includes(e.tipo))throw erro(404,'Registro não disponível para correção.');
+ if(e.detalhes.reservaMoedas)throw erro(409,'Transferências da reserva exigem estorno vinculado; não altere apenas um dos saldos.');
  const p=propostaCorrecao(e,b);
  const {rows:[r]}=await c.query('INSERT INTO caixa_dinheiro_correcoes(loja_id,evento_id,anterior,proposta,justificativa,solicitante) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[id,e.id,JSON.stringify({valor:e.valor,detalhes:e.detalhes}),JSON.stringify(p),motivo,u.id]);
  await c.query('COMMIT');return r;
@@ -341,9 +342,126 @@ async function registrar(pool,u,b){
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 
+const schemaMoedas=`
+CREATE TABLE IF NOT EXISTS caixa_reserva_moedas (
+ id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL,
+ tipo TEXT NOT NULL CHECK(tipo IN ('inicial','entrada','saida','conferencia','para_escritorio','do_escritorio','para_caixa','correcao')),
+ valor INTEGER NOT NULL CHECK(valor>=0), denominacoes JSONB NOT NULL DEFAULT '{}',
+ justificativa TEXT NOT NULL, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), chave UUID NOT NULL,
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT now(), detalhes JSONB NOT NULL DEFAULT '{}',
+ UNIQUE(loja_id,id), UNIQUE(loja_id,chave)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_moedas_inicial ON caixa_reserva_moedas(loja_id) WHERE tipo='inicial';
+CREATE INDEX IF NOT EXISTS caixa_moedas_hist ON caixa_reserva_moedas(loja_id,id);
+ALTER TABLE caixa_reserva_moedas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE caixa_reserva_moedas FORCE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS caixa_moedas_ajustes (
+ id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL, evento_id INTEGER NOT NULL, valor INTEGER NOT NULL CHECK(valor>=0),
+ denominacoes JSONB NOT NULL, justificativa TEXT NOT NULL, solicitante INTEGER NOT NULL REFERENCES usuarios(id),
+ status TEXT NOT NULL DEFAULT 'pendente' CHECK(status IN ('pendente','aprovada','rejeitada')),
+ decisor INTEGER REFERENCES usuarios(id), criado_em TIMESTAMPTZ NOT NULL DEFAULT now(), decidido_em TIMESTAMPTZ,
+ FOREIGN KEY(loja_id,evento_id) REFERENCES caixa_reserva_moedas(loja_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_moedas_ajuste_pendente ON caixa_moedas_ajustes(loja_id,evento_id) WHERE status='pendente';
+ALTER TABLE caixa_moedas_ajustes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE caixa_moedas_ajustes FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE tablename='caixa_reserva_moedas' AND policyname='caixa_moedas_loja') THEN
+ CREATE POLICY caixa_moedas_loja ON caixa_reserva_moedas USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int);
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE tablename='caixa_moedas_ajustes' AND policyname='caixa_moedas_ajustes_loja') THEN
+ CREATE POLICY caixa_moedas_ajustes_loja ON caixa_moedas_ajustes USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int);
+ END IF;
+END $$;
+`;
+const moedasDs=[100,50,25,10,5,1];
+const sinalMoeda=t=>['inicial','entrada','do_escritorio'].includes(t)?1:['saida','para_escritorio','para_caixa'].includes(t)?-1:0;
+function validarMoedas(n){
+ if(!n||typeof n!=='object'||Array.isArray(n)||Object.keys(n).length!==moedasDs.length||!moedasDs.every(d=>Object.hasOwn(n,d)&&Number.isSafeInteger(n[d])&&n[d]>=0&&n[d]<=1000000))throw erro(400,'Confira as quantidades de moedas.');
+ return moedasDs.reduce((a,d)=>a+d*n[d],0);
+}
+async function estadoMoedas(c,id){
+ const {rows}=await c.query(`SELECT m.*,u.nome FROM caixa_reserva_moedas m LEFT JOIN usuarios u ON u.id=m.usuario_id WHERE m.loja_id=$1 ORDER BY m.id`,[id]);
+ const quantidades=Object.fromEntries(moedasDs.map(d=>[d,0]));
+ let saldo=0,iniciado=false;
+ for(const e of rows){
+  if(e.tipo==='inicial')iniciado=true;
+  if(e.tipo==='correcao'){
+   saldo+=Number(e.detalhes.delta);
+   for(const d of moedasDs)quantidades[d]+=Number(e.detalhes.deltaNotas[d]||0);
+  }else{
+   const sinal=sinalMoeda(e.tipo);saldo+=sinal*e.valor;
+   for(const d of moedasDs)quantidades[d]+=sinal*Number(e.denominacoes[d]||0);
+  }
+ }
+ return {saldo,quantidades,iniciado,eventos:rows};
+}
+async function consultarMoedas(c,u){
+ if(!escritorio(u))throw erro(403,'Reserva exclusiva da gerência e administração.');
+ const e=await estadoMoedas(c,u.lojaId);
+ const {rows:pedidos}=await c.query(`SELECT a.*,m.tipo,m.valor AS anterior,m.denominacoes AS notas_anteriores,u.nome,v.nome AS decisor_nome FROM caixa_moedas_ajustes a JOIN caixa_reserva_moedas m ON m.loja_id=a.loja_id AND m.id=a.evento_id LEFT JOIN usuarios u ON u.id=a.solicitante LEFT JOIN usuarios v ON v.id=a.decisor WHERE a.loja_id=$1 ORDER BY a.id DESC`,[u.lojaId]);
+ return {...e,eventos:e.eventos.reverse(),pedidos,aprova:u.perfil==='admin'};
+}
+async function registrarMoedas(pool,u,b){
+ if(!escritorio(u))throw erro(403,'Sem permissão.');
+ const id=u.lojaId,tipo=b.tipo,valor=validarMoedas(b.denominacoes),motivo=texto(b.justificativa);
+ if(!['inicial','entrada','saida','conferencia','para_escritorio','do_escritorio'].includes(tipo))throw erro(400,'Tipo inválido.');
+ if(!motivo)throw erro(400,'Informe a origem, destino ou justificativa.');
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.chave||''))throw erro(400,'Identificador inválido.');
+ const c=await pool.connect();
+ try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(682419,$1::integer)',[id]);
+ const e=await estadoMoedas(c,id), ant=e.eventos.find(x=>x.chave===b.chave);
+ if(ant){if(ant.usuario_id!==u.id||ant.tipo!==tipo||ant.valor!==valor)throw erro(409,'Identificador já utilizado.');await c.query('COMMIT');return {id:ant.id,repetido:true};}
+ if(tipo==='inicial'?e.iniciado:!e.iniciado)throw erro(409,tipo==='inicial'?'Saldo inicial já registrado.':'Registre primeiro o saldo inicial.');
+ if(tipo!=='inicial'&&tipo!=='conferencia'&&valor===0)throw erro(400,'Informe moedas para movimentar.');
+ const sinal=sinalMoeda(tipo);
+ if(sinal<0&&moedasDs.some(d=>e.quantidades[d]<b.denominacoes[d]))throw erro(409,'Quantidade insuficiente na reserva.');
+ const detalhes={saldoAnterior:e.saldo,saldoAtual:e.saldo+sinal*valor};
+ if(tipo==='conferencia'){detalhes.esperado=e.saldo;detalhes.diferenca=valor-e.saldo;}
+ if(['para_escritorio','do_escritorio'].includes(tipo)){
+  const {rows:[s]}=await c.query(saldoSQL,[id]);
+  if(!Number(s.inicializado))throw erro(409,'Inicialize o escritório antes da transferência.');
+  const entra=tipo==='para_escritorio';
+  if(!entra&&valor>Number(s.saldo))throw erro(409,'Saldo insuficiente no escritório.');
+  const det={motivo:'Transferência de moedas',destino:entra?'Escritório':'Reserva de moedas',retiradoPor:'Usuário #'+u.id,observacao:motivo,saldoAnterior:Number(s.saldo),saldoAtual:Number(s.saldo)+(entra?valor:-valor),reservaMoedas:true};
+  const {rows:[ev]}=await c.query(`INSERT INTO caixa_dinheiro_eventos(loja_id,dia,tipo,valor,usuario_id,chave,detalhes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[id,hoje(),entra?'entrada_escritorio':'saida_escritorio',valor,u.id,b.chave,JSON.stringify(det)]);
+  detalhes.eventoEscritorio=ev.id;
+ }
+ const {rows:[r]}=await c.query(`INSERT INTO caixa_reserva_moedas(loja_id,dia,tipo,valor,denominacoes,justificativa,usuario_id,chave,detalhes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,[id,hoje(),tipo,valor,JSON.stringify(b.denominacoes),motivo,u.id,b.chave,JSON.stringify(detalhes)]);
+ await c.query('COMMIT');return r;
+ }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
+async function ajustarMoedas(pool,u,b,decidir=false){
+ if(!escritorio(u)||decidir&&u.perfil!=='admin')throw erro(403,'Sem permissão.');
+ const id=u.lojaId,c=await pool.connect();
+ try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(682419,$1::integer)',[id]);
+ if(!decidir){
+  const valor=validarMoedas(b.denominacoes),motivo=texto(b.justificativa);
+  if(!motivo)throw erro(400,'Informe a justificativa.');
+  const {rows:[m]}=await c.query("SELECT * FROM caixa_reserva_moedas WHERE loja_id=$1 AND id=$2 AND tipo IN ('inicial','entrada','saida')",[id,b.evento]);
+  if(!m)throw erro(404,'Movimentação não disponível para correção.');
+  const {rows:[r]}=await c.query(`INSERT INTO caixa_moedas_ajustes(loja_id,evento_id,valor,denominacoes,justificativa,solicitante) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,[id,m.id,valor,JSON.stringify(b.denominacoes),motivo,u.id]);
+  await c.query('COMMIT');return r;
+ }
+ if(!['aprovada','rejeitada'].includes(b.status))throw erro(400,'Decisão inválida.');
+ const {rows:[r]}=await c.query("SELECT * FROM caixa_moedas_ajustes WHERE loja_id=$1 AND id=$2 AND status='pendente' FOR UPDATE",[id,b.id]);
+ if(!r)throw erro(409,'Solicitação não está pendente.');
+ if(b.status==='aprovada'){
+  const e=await estadoMoedas(c,id),m=e.eventos.find(x=>x.id===r.evento_id);
+  const ultima=e.eventos.filter(x=>x.tipo==='correcao'&&x.detalhes.eventoId===m.id).at(-1);
+  const antes=ultima?.denominacoes||m.denominacoes, sinal=sinalMoeda(m.tipo);
+  const deltaNotas=Object.fromEntries(moedasDs.map(d=>[d,sinal*(r.denominacoes[d]-antes[d])]));
+  const delta=moedasDs.reduce((s,d)=>s+d*deltaNotas[d],0);
+  if(moedasDs.some(d=>e.quantidades[d]+deltaNotas[d]<0))throw erro(409,'Correção deixaria a reserva negativa.');
+  await c.query(`INSERT INTO caixa_reserva_moedas(loja_id,dia,tipo,valor,denominacoes,justificativa,usuario_id,chave,detalhes) VALUES($1,$2,'correcao',$3,$4,$5,$6,$7,$8)`,[id,hoje(),r.valor,JSON.stringify(r.denominacoes),r.justificativa,u.id,require('node:crypto').randomUUID(),JSON.stringify({eventoId:m.id,ajusteId:r.id,delta,deltaNotas,saldoAnterior:e.saldo,saldoAtual:e.saldo+delta})]);
+ }
+ await c.query('UPDATE caixa_moedas_ajustes SET status=$3,decisor=$4,decidido_em=now() WHERE loja_id=$1 AND id=$2',[id,r.id,b.status,u.id]);await c.query('COMMIT');return {id:r.id};
+ }catch(e){await c.query('ROLLBACK');if(e.code==='23505')throw erro(409,'Já existe solicitação pendente.');throw e;}finally{c.release();}
+}
+
 module.exports=function(pool){
   const r=express.Router();
-  const pronto=executarComoSistema(()=>pool.query(schema+schemaCorrecoes)).then(()=>{console.info('[caixa-dinheiro] histórico por loja disponível');return true;}).catch(e=>{console.error('[caixa-dinheiro] inicialização:',e.message);return false;});
+  const pronto=executarComoSistema(()=>pool.query(schema+schemaCorrecoes+schemaMoedas)).then(()=>{console.info('[caixa-dinheiro] histórico por loja disponível');return true;}).catch(e=>{console.error('[caixa-dinheiro] inicialização:',e.message);return false;});
   r.use(autenticar(['admin','gerente_operacional','caixa','operador','gestor']));
   const responder=fn=>async(req,res)=>{
     if(!await pronto)return res.status(503).json({ok:false,erro:'Controle de dinheiro indisponível.'});
@@ -353,6 +471,10 @@ module.exports=function(pool){
       res.status(e.status||500).json({ok:false,validacao:Boolean(e.status),erro:e.status?e.message:'Não foi possível concluir a operação.'});
     }
   };
+  r.get('/moedas',responder(req=>consultarMoedas(pool,req.user)));
+  r.post('/moedas',responder(req=>registrarMoedas(pool,req.user,req.body||{})));
+  r.post('/moedas/correcoes',responder(req=>ajustarMoedas(pool,req.user,req.body||{})));
+  r.post('/moedas/correcoes/decidir',responder(req=>ajustarMoedas(pool,req.user,req.body||{},true)));
   r.get('/historico',responder(req=>historicoGerencial(pool,req.user,req.query)));
   r.get('/',responder(req=>consultar(pool,req.user,data(req.query.dia||hoje()))));
   r.post('/',responder(req=>registrar(pool,req.user,req.body||{})));
