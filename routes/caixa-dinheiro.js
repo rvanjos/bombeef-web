@@ -32,6 +32,12 @@ const tiposEscritorio=['inicio_escritorio','recebimento','entrada_escritorio','s
 const tiposCaixa=['abertura','ajuste_troco','contagem','sangria','fechamento'];
 const retroativo=(u,dia,atual)=>u.perfil==='admin'&&atual.startsWith('2026-12-')&&dia.startsWith('2026-12-')&&dia<atual;
 
+const denominacoes=[20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1];
+function validarContagem(c,valor){
+  if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).length!==denominacoes.length||!denominacoes.every(d=>Object.hasOwn(c,d)&&Number.isSafeInteger(c[d])&&c[d]>=0&&c[d]<=10000))throw erro(400,'Contagem de cédulas e moedas inválida.');
+  if(denominacoes.reduce((s,d)=>s+d*c[d],0)!==valor)throw erro(400,'O total das cédulas e moedas não corresponde ao valor contado.');
+  return c;
+}
 const schema=`
 CREATE TABLE IF NOT EXISTS caixa_dinheiro_eventos (
  id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL REFERENCES lojas(id), dia DATE NOT NULL,
@@ -64,6 +70,70 @@ DO $$ BEGIN
  END IF;
 END $$;
 `;
+const schemaCorrecoes=`
+CREATE TABLE IF NOT EXISTS caixa_dinheiro_correcoes (
+ id SERIAL PRIMARY KEY, loja_id INTEGER NOT NULL, evento_id INTEGER NOT NULL,
+ anterior JSONB NOT NULL, proposta JSONB NOT NULL, justificativa TEXT NOT NULL,
+ solicitante INTEGER NOT NULL REFERENCES usuarios(id), criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+ status TEXT NOT NULL DEFAULT 'pendente' CHECK(status IN ('pendente','aprovada','rejeitada')),
+ decisor INTEGER REFERENCES usuarios(id), decidido_em TIMESTAMPTZ,
+ FOREIGN KEY(loja_id,evento_id) REFERENCES caixa_dinheiro_eventos(loja_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_correcao_pendente ON caixa_dinheiro_correcoes(loja_id,evento_id) WHERE status='pendente';
+ALTER TABLE caixa_dinheiro_correcoes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE caixa_dinheiro_correcoes FORCE ROW LEVEL SECURITY;
+DO $ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='caixa_dinheiro_correcoes' AND policyname='caixa_correcao_loja') THEN
+ CREATE POLICY caixa_correcao_loja ON caixa_dinheiro_correcoes USING (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int) WITH CHECK (current_setting('app.bb_system',true)='1' OR loja_id=NULLIF(current_setting('app.loja_id',true),'')::int);
+ END IF;
+END $;
+`;
+const corrigiveis=['abertura','contagem','sangria','fechamento','inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio','conferencia_escritorio'];
+function propostaCorrecao(e,b){
+ const valor=centavos(b.valor), detalhes={...e.detalhes};
+ if(['sangria','entrada_escritorio','saida_escritorio'].includes(e.tipo))centavos(valor,1);
+ if(e.tipo==='fechamento'){detalhes.troco=centavos(b.troco);if(detalhes.troco>valor)throw erro(400,'Troco superior à contagem.');}
+ if(['contagem','fechamento'].includes(e.tipo))detalhes.liquido=centavos(b.liquido,-100000000);
+ if(valor!==e.valor)delete detalhes.denominacoes;
+ return {valor,detalhes};
+}
+async function correcoes(pool,u,b,decidir=false){
+ if(!escritorio(u)||decidir&&u.perfil!=='admin')throw erro(403,'Sem permissão.');
+ const id=u.lojaId,c=await pool.connect();
+ try{
+ await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(682419,$1::integer)',[id]);
+ if(!decidir){
+ const motivo=texto(b.justificativa);if(!motivo)throw erro(400,'Informe a justificativa.');
+ const {rows:[e]}=await c.query('SELECT * FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND id=$2',[id,b.evento]);
+ if(!e||!corrigiveis.includes(e.tipo))throw erro(404,'Registro não disponível para correção.');
+ const p=propostaCorrecao(e,b);
+ const {rows:[r]}=await c.query('INSERT INTO caixa_dinheiro_correcoes(loja_id,evento_id,anterior,proposta,justificativa,solicitante) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[id,e.id,JSON.stringify({valor:e.valor,detalhes:e.detalhes}),JSON.stringify(p),motivo,u.id]);
+ await c.query('COMMIT');return r;
+ }
+ const {rows:[r]}=await c.query("SELECT * FROM caixa_dinheiro_correcoes WHERE loja_id=$1 AND id=$2 AND status='pendente' FOR UPDATE",[id,b.id]);
+ if(!r)throw erro(409,'Solicitação não está pendente.');
+ if(!['aprovada','rejeitada'].includes(b.status))throw erro(400,'Decisão inválida.');
+ if(b.status==='aprovada'){
+ const {rows:[e]}=await c.query('SELECT * FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND id=$2',[id,r.evento_id]);
+ if(e.valor!==r.anterior.valor||JSON.stringify(e.detalhes)!==JSON.stringify(r.anterior.detalhes))throw erro(409,'Registro mudou. Rejeite e solicite novamente.');
+ const p=r.proposta;
+ if(['abertura','fechamento'].includes(e.tipo)){
+ const {rows:[aj]}=await c.query("SELECT id FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND origem_id=$2 AND tipo='ajuste_troco' LIMIT 1",[id,e.id]);
+ if(aj)throw erro(409,'Registro possui ajuste anterior de troco; requer revisão específica.');
+ }
+ await c.query('UPDATE caixa_dinheiro_eventos SET valor=$3,detalhes=$4 WHERE loja_id=$1 AND id=$2',[id,e.id,p.valor,JSON.stringify(p.detalhes)]);
+ const {rows:[saldo]}=await c.query(saldoSQL,[id]);if(Number(saldo.saldo)<0)throw erro(409,'Correção deixaria o escritório com saldo negativo.');
+ await c.query(`UPDATE caixa_dinheiro_eventos t SET detalhes=t.detalhes||jsonb_build_object('esperado',x.esperado,'diferenca',t.valor-x.esperado,'trocoAbertura',x.troco)
+ FROM (SELECT f.id,COALESCE((SELECT COALESCE((SELECT j.valor FROM caixa_dinheiro_eventos j WHERE j.loja_id=a.loja_id AND j.origem_id=a.id AND j.tipo='ajuste_troco' ORDER BY j.id DESC LIMIT 1),a.valor) FROM caixa_dinheiro_eventos a WHERE a.loja_id=f.loja_id AND a.dia=f.dia AND a.tipo='abertura'),0) AS troco,
+ COALESCE((SELECT COALESCE((SELECT j.valor FROM caixa_dinheiro_eventos j WHERE j.loja_id=a.loja_id AND j.origem_id=a.id AND j.tipo='ajuste_troco' ORDER BY j.id DESC LIMIT 1),a.valor) FROM caixa_dinheiro_eventos a WHERE a.loja_id=f.loja_id AND a.dia=f.dia AND a.tipo='abertura'),0)+(f.detalhes->>'liquido')::int-COALESCE((SELECT SUM(s.valor) FROM caixa_dinheiro_eventos s WHERE s.loja_id=f.loja_id AND s.dia=f.dia AND s.tipo='sangria' AND s.id<f.id),0) AS esperado
+ FROM caixa_dinheiro_eventos f WHERE f.loja_id=$1 AND f.dia=$2 AND f.tipo IN ('contagem','fechamento') AND f.detalhes ? 'liquido') x WHERE t.loja_id=$1 AND t.id=x.id`,[id,e.dia]);
+ await c.query(`UPDATE caixa_dinheiro_eventos t SET detalhes=t.detalhes||jsonb_build_object('diferenca',t.valor-s.valor) FROM caixa_dinheiro_eventos s WHERE t.loja_id=$1 AND s.loja_id=t.loja_id AND t.tipo='recebimento' AND t.origem_id=s.id AND (t.id=$2 OR s.id=$2)`,[id,e.id]);
+ await c.query(`WITH movimentos AS (SELECT id,valor,tipo, SUM(CASE WHEN tipo='saida_escritorio' THEN -valor ELSE valor END) OVER(ORDER BY id) AS saldo FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo IN ('inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio')) UPDATE caixa_dinheiro_eventos e SET detalhes=e.detalhes||jsonb_build_object('saldoAtual',m.saldo,'saldoAnterior',m.saldo-CASE WHEN m.tipo='saida_escritorio' THEN -m.valor ELSE m.valor END) FROM movimentos m WHERE e.loja_id=$1 AND e.id=m.id`,[id]);
+ }
+ await c.query('UPDATE caixa_dinheiro_correcoes SET status=$3,decisor=$4,decidido_em=now() WHERE loja_id=$1 AND id=$2',[id,r.id,b.status,u.id]);
+ await c.query('COMMIT');return {id:r.id};
+ }catch(e){await c.query('ROLLBACK');if(e.code==='23505')throw erro(409,'Já existe uma correção pendente para este registro.');throw e;}finally{c.release();}
+}
 const saldoSQL=`SELECT COALESCE(SUM(CASE WHEN tipo='saida_escritorio' THEN -valor ELSE valor END),0) AS saldo,
   COUNT(*) FILTER(WHERE tipo='inicio_escritorio') AS inicializado
   FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo IN ('inicio_escritorio','recebimento','entrada_escritorio','saida_escritorio')`;
@@ -85,7 +155,8 @@ async function consultar(c,u,dia){
     ORDER BY a.dia DESC`,[id,hoje()]);
   const {rows:[cfg]}=await c.query("SELECT valor,detalhes FROM caixa_dinheiro_eventos WHERE loja_id=$1 AND tipo='config' ORDER BY id DESC LIMIT 1",[id]);
   const {rows:[saldo]}=pode?await c.query(saldoSQL,[id]):{rows:[]};
-  return {dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
+  const {rows:pedidos}=pode?await c.query(`SELECT p.*,e.tipo,e.dia::text,u.nome FROM caixa_dinheiro_correcoes p JOIN caixa_dinheiro_eventos e ON e.loja_id=p.loja_id AND e.id=p.evento_id JOIN usuarios u ON u.id=p.solicitante WHERE p.loja_id=$1 AND (p.status='pendente' OR e.dia=$2) ORDER BY p.id DESC`,[id,dia]):{rows:[]};
+  return {pedidos,aprova:u.perfil==='admin',dia,hoje:hoje(),eventos,sangrias,abertos,config:cfg||null,escritorio:pode,saldo:saldo||null,trocoRetroativo:retroativo(u,dia,hoje())};
 }
 async function registrar(pool,u,b){
   const tipo=b.tipo,id=u.lojaId,chave=b.chave;
@@ -198,6 +269,10 @@ async function registrar(pool,u,b){
         if(detalhes.diferenca!==0&&!detalhes.observacao)throw erro(400,'Explique a diferença na conferência do escritório.');
       }
     }
+    if(b.denominacoes!==undefined){
+      if(!['contagem','fechamento','conferencia_escritorio','recebimento'].includes(tipo))throw erro(400,'Contagem não aplicável a este movimento.');
+      detalhes.denominacoes=validarContagem(b.denominacoes,valor);
+    }
     const {rows:[evento]}=await c.query(`INSERT INTO caixa_dinheiro_eventos(loja_id,dia,tipo,valor,usuario_id,origem_id,chave,detalhes)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,[id,dia,tipo,valor,u.id,origem,chave,JSON.stringify(detalhes)]);
     await c.query('COMMIT');return evento;
@@ -206,7 +281,7 @@ async function registrar(pool,u,b){
 
 module.exports=function(pool){
   const r=express.Router();
-  const pronto=executarComoSistema(()=>pool.query(schema)).then(()=>{console.info('[caixa-dinheiro] histórico por loja disponível');return true;}).catch(e=>{console.error('[caixa-dinheiro] inicialização:',e.message);return false;});
+  const pronto=executarComoSistema(()=>pool.query(schema+schemaCorrecoes)).then(()=>{console.info('[caixa-dinheiro] histórico por loja disponível');return true;}).catch(e=>{console.error('[caixa-dinheiro] inicialização:',e.message);return false;});
   r.use(autenticar(['admin','gerente_operacional','caixa','operador','gestor']));
   const responder=fn=>async(req,res)=>{
     if(!await pronto)return res.status(503).json({ok:false,erro:'Controle de dinheiro indisponível.'});
@@ -218,6 +293,8 @@ module.exports=function(pool){
   };
   r.get('/',responder(req=>consultar(pool,req.user,data(req.query.dia||hoje()))));
   r.post('/',responder(req=>registrar(pool,req.user,req.body||{})));
+  r.post('/correcoes',responder(req=>correcoes(pool,req.user,req.body||{})));
+  r.post('/correcoes/decidir',responder(req=>correcoes(pool,req.user,req.body||{},true)));
   return r;
 };
 module.exports.registrar=registrar;
