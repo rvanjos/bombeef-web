@@ -19,18 +19,23 @@
   // sessão com que abriu para não apagar/trocar o acesso das outras telas.
   let _frameToken = _emIframe ? (sessionStorage.getItem('bb_token') || '') : '';
   let _lojaAlterada = false;
-  function lojaDoToken(tk) {
-    try { return JSON.parse(atob(tk.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).lojaId; }
+  function identidadeToken(tk) {
+    try { const p=JSON.parse(atob(tk.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return [p.id,p.lojaId,p.sessaoId].join(':'); }
     catch (_) { return null; }
   }
+  function invalidarFrame(){
+    _lojaAlterada=true;_frameToken='';w.__bbUsuario=null;
+    if(document.documentElement)document.documentElement.style.visibility='hidden';
+  }
   function getToken() {
-    return _emIframe ? _frameToken : (sessionStorage.getItem('bb_token') || localStorage.getItem('bb_token') || '');
+    return _emIframe ? (!_lojaAlterada && identidadeToken(_frameToken) && identidadeToken(_frameToken)===identidadeToken(sessionStorage.getItem('bb_token')||'') ? _frameToken : '') : (sessionStorage.getItem('bb_token') || '');
   }
   function setToken(tk) {
     if (!tk) return;
     if (_emIframe) {
-      if (_frameToken && lojaDoToken(_frameToken) !== lojaDoToken(tk)) {
-        _lojaAlterada = true;
+      if (_lojaAlterada) return;
+      if (_frameToken && identidadeToken(_frameToken) !== identidadeToken(tk)) {
+        invalidarFrame();
         return;
       }
       _frameToken = tk;
@@ -292,6 +297,7 @@
   function _dispararReady(usuario) {
     const usuarioEfetivo = usuario && usuario.perfil ? usuario : (w.__bbUsuario || _usuarioDoToken());
     if (usuarioEfetivo && usuarioEfetivo.perfil && !w.__bbUsuario) w.__bbUsuario = usuarioEfetivo;
+    if (_lojaAlterada || !getToken()) return;
     if (_bbReady) {
       _injetarVisaoMultiloja(usuarioEfetivo);
       _injetarPendenciasFuncionarios(usuarioEfetivo);
@@ -308,6 +314,7 @@
 
   window.addEventListener('message', e => {
     if (e.origin !== w.location.origin || (_emIframe && e.source !== w.parent)) return;
+    if (_emIframe && e.data?.type === 'bb_logout') { invalidarFrame(); return; }
     if (e.data?.type === 'bb_token' && e.data.token) {
       setToken(e.data.token);
       if (_lojaAlterada) return;

@@ -1035,6 +1035,7 @@ async function fazerLogin() {
   const err  = $('lw-err');
   const email = $('inp-email').value.trim();
   const senha = $('inp-senha').value;
+  if(btn.disabled || usuario || _saindoSessao) return;
   err.textContent = '';
   if (!email || !senha) { err.textContent = 'Preencha e-mail e senha'; return; }
   btn.disabled = true;
@@ -1046,9 +1047,10 @@ async function fazerLogin() {
       body: JSON.stringify({ email, senha })
     }).then(r => r.json());
     if (!data.ok) { err.textContent = data.erro || 'Credenciais incorretas'; return; }
+    localStorage.removeItem('bb_token');
     sessionStorage.setItem('bb_token', data.token);
-    usuario = data.usuario;
-    entrarNoPortal();
+    // Reinicia toda a página, não reaproveita DOM, módulos ou requisições da sessão anterior.
+    location.replace(location.pathname+location.search);
   } catch(e) {
     err.textContent = 'Não foi possível conectar ao servidor';
   } finally {
@@ -1182,36 +1184,31 @@ function iniciarHeartbeatSessao() {
   sessaoHeartbeatTimer = setInterval(enviarHeartbeatSessao, 60000);
 }
 
+let _saindoSessao=false;
 async function fazerLogout() {
-  window.BBPerfil?.limpar();
-  BBDocumentosAviso.limpar();
-  fecharMobMenu();
-  $('modal-val-confirm').style.display = 'none';
-  _bloquearNavegacao(false);
-  _valPendentesConfirmar = [];
-  document.querySelectorAll('iframe').forEach(frame=>{
-    try{frame.contentWindow.postMessage({type:'bb_logout'},window.location.origin);}catch(_){}
-  });
-  const tk = token();
-  if (sessaoHeartbeatTimer) clearInterval(sessaoHeartbeatTimer);
-  sessaoHeartbeatTimer = null;
-  if (tk) {
-    try {
-      await fetch('/auth/logout', {
-        method:'POST', keepalive:true,
-        headers:{'Authorization':'Bearer '+tk, 'Content-Type':'application/json'},
-        body:'{}'
-      });
-    } catch(_) {}
-  }
+  if(_saindoSessao)return;
+  _saindoSessao=true;
+  const tk=token();
+  // Revoga acesso local imediatamente, antes de qualquer chamada de rede.
   sessionStorage.removeItem('bb_token');
-  usuario = null;
-  if(kpiTimer) clearInterval(kpiTimer);
+  localStorage.removeItem('bb_token');
+  usuario=null;
   $('scr-portal').classList.remove('active');
-  $('scr-login').classList.add('active');
-  $('inp-senha').value = '';
-  $('lw-err').textContent = '';
+  $('scr-login').classList.remove('active');
+  if(sessaoHeartbeatTimer)clearInterval(sessaoHeartbeatTimer);
+  if(kpiTimer)clearInterval(kpiTimer);
+  document.querySelectorAll('iframe').forEach(frame=>{
+    try{frame.contentWindow.postMessage({type:'bb_logout'},location.origin);}catch(_){}
+    frame.remove();
+  });
+  // O servidor já possui revogação por sessão; timeout evita bloquear o dispositivo.
+  if(tk){
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000);
+    try{await fetch('/auth/logout',{method:'POST',keepalive:true,signal:ctrl.signal,headers:{'Authorization':'Bearer '+tk,'Content-Type':'application/json'},body:'{}'});}catch(_){}finally{clearTimeout(timer);}
+  }
+  location.replace(location.pathname+location.search);
 }
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 
 window.addEventListener('pagehide', () => {
   if (token() && usuario) enviarHeartbeatSessao();
@@ -2410,8 +2407,11 @@ function setSyncStatus(st) {
 
 // ── Auto-login ─────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
+  localStorage.removeItem('bb_token');
   const tk = token();
   if (!tk) return;
+  $('btn-login').disabled=true;
+  try {
 
   // Tenta renovar token expirado ANTES de verificar /auth/me
   // Isso evita o logout desnecessário ao recarregar a página
@@ -2442,6 +2442,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (data.ok) { usuario = data.data; entrarNoPortal(); }
     else sessionStorage.removeItem('bb_token');
   } catch(_) { sessionStorage.removeItem('bb_token'); }
+  } finally { $('btn-login').disabled=false; }
 });
 
 // ── Mensagens dos iframes ──────────────────────────────────────────────────
