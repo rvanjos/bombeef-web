@@ -665,6 +665,36 @@ module.exports = function(pool, app) {
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });
 
+  r.post('/negociacao/:cliente/quitar',async(req,res)=>{
+    if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Negociação exclusiva do administrador.'});
+    const b=req.body||{},loja=req.user.lojaId,id=Number(req.params.cliente),valor=centavos(b.valor_pago),motivo=String(b.motivo||'').trim();
+    const compras=Array.isArray(b.compras)?b.compras.map(x=>({id:Number(x.id),saldo:centavos(x.saldo)})).sort((a,b)=>a.id-b.id):[];
+    if(!Number.isSafeInteger(id)||id<=0||!compras.length||compras.length>2000||new Set(compras.map(x=>x.id)).size!==compras.length||compras.some(x=>!Number.isSafeInteger(x.id)||x.id<=0||!Number.isSafeInteger(x.saldo)||x.saldo<=0)||!Number.isSafeInteger(valor)||valor<0||motivo.length<3||motivo.length>1000||!['dinheiro','pix','debito','credito','transferencia','outro'].includes(b.forma_pagamento)||! /^[a-zA-Z0-9-]{16,80}$/.test(b.idempotencia||'')||!/^\d{4}-\d{2}-\d{2}$/.test(b.data_pagamento||'')||!Number.isFinite(Date.parse(b.data_pagamento))||new Date(b.data_pagamento).toISOString().slice(0,10)!==b.data_pagamento)
+      return res.status(400).json({ok:false,erro:'Confira compras, valor recebido, data, forma e justificativa.'});
+    const saldo=compras.reduce((n,x)=>n+x.saldo,0);
+    if(!Number.isSafeInteger(saldo)||saldo>999999999999||valor>saldo)return res.status(400).json({ok:false,erro:'O valor recebido não pode superar a dívida selecionada.'});
+    const desconto=saldo-valor;
+    const requisicao={tipo:'quitacao_negociada',cliente_id:id,compras,valor,desconto,motivo,forma_pagamento:b.forma_pagamento,data_pagamento:b.data_pagamento};
+    const c=await pool.connect();
+    try{
+      await c.query('BEGIN');
+      const {rows:[cli]}=await c.query("SELECT id FROM clientes_fiado WHERE id=$1 AND loja_id=$2 AND tipo_cliente<>'funcionario' FOR UPDATE",[id,loja]);
+      if(!cli)throw Object.assign(Error('Cliente não encontrado.'),{status:404});
+      const {rows:[ant]}=await c.query('SELECT * FROM pagamentos_fiado WHERE loja_id=$1 AND idempotencia=$2',[loja,b.idempotencia]);
+      if(ant){const igual=Object.keys(requisicao).every(k=>JSON.stringify(ant.requisicao?.[k])===JSON.stringify(requisicao[k])||k==='compras'&&JSON.stringify(ant.requisicao?.compras?.map(x=>[x.id,x.saldo]))===JSON.stringify(compras.map(x=>[x.id,x.saldo])));await c.query('ROLLBACK');return res.status(igual?200:409).json(igual?{ok:true,data:ant,repetido:true}:{ok:false,erro:'Identificador já utilizado.'});}
+      const {rows:vs}=await c.query("SELECT id,saldo_restante FROM vendas_fiado WHERE loja_id=$1 AND cliente_id=$2 AND id=ANY($3::int[]) AND status IN ('aberto','parcial') ORDER BY id FOR UPDATE",[loja,id,compras.map(x=>x.id)]);
+      if(vs.length!==compras.length||vs.some((v,i)=>Number(v.id)!==compras[i].id||centavos(v.saldo_restante)!==compras[i].saldo))throw Object.assign(Error('Os saldos mudaram. Reabra o simulador.'),{status:409});
+      const {rows:[pag]}=await c.query(`INSERT INTO pagamentos_fiado(cliente_id,data_pagamento,valor_pago,forma_pagamento,observacoes,usuario_resp,credito_gerado,credito_utilizado,usuario_id,idempotencia,requisicao,loja_id)
+        VALUES($1,$2,$3,$4,$5,$6,0,0,$7,$8,$9,$10) RETURNING *`,[id,b.data_pagamento,valor/100,b.forma_pagamento,'Quitação negociada · desconto R$ '+(desconto/100).toFixed(2)+' · '+motivo,req.user.nome,req.user.id,b.idempotencia,JSON.stringify(requisicao),loja]);
+      for(const v of compras){
+        await c.query("UPDATE vendas_fiado SET saldo_restante=0,status='pago',updated_at=NOW() WHERE id=$1 AND loja_id=$2 AND cliente_id=$3",[v.id,loja,id]);
+        await c.query('INSERT INTO pagamento_venda_fiado(pagamento_id,venda_id,valor_abatido,loja_id) VALUES($1,$2,$3,$4)',[pag.id,v.id,v.saldo/100,loja]);
+      }
+      await c.query("INSERT INTO historico_fiado(cliente_id,pagamento_id,tipo_evento,descricao,usuario,loja_id) VALUES($1,$2,'pagamento_registrado',$3,$4,$5)",[id,pag.id,'Quitação negociada: saldo R$ '+(saldo/100).toFixed(2)+'; recebido R$ '+(valor/100).toFixed(2)+'; desconto R$ '+(desconto/100).toFixed(2)+'; compras '+compras.map(x=>x.id).join(', ')+'; motivo: '+motivo,req.user.nome,loja]);
+      await c.query('COMMIT');res.json({ok:true,data:pag,desconto:desconto/100,valor_aplicado:saldo/100});
+    }catch(e){await c.query('ROLLBACK');res.status(e.status||500).json({ok:false,erro:e.status?e.message:'Não foi possível confirmar a quitação. Atualize o extrato antes de repetir.'});}finally{c.release();}
+  });
+
   r.get('/negociacao/:cliente',async(req,res)=>{
     if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Simulação exclusiva do administrador.'});
     const id=Number(req.params.cliente),loja=req.user.lojaId;
