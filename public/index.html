@@ -1013,11 +1013,14 @@ async function apiFetch(path, opts={}) {
           const res2 = await fetch(API + path, { ...opts, headers: {
             'Content-Type':'application/json','Authorization':'Bearer '+r.token,...(opts.headers||{})
           }});
-          if (res2.status === 401) { fazerLogout(); return { ok: false }; }
+          if (res2.status === 401) { return {ok:false,erro:'Consulta não autorizada'}; }
           return res2.json();
         }
       } catch(_) {}
-      fazerLogout(); return { ok: false };
+      // Falha de uma consulta auxiliar não encerra uma sessão válida.
+      const atual=token();
+      if(atual===tkInicial){const me=await fetch('/auth/me',{headers:{Authorization:'Bearer '+atual},cache:'no-store'}).catch(()=>null);if(me?.status===401&&token()===atual)fazerLogout();}
+      return {ok:false,erro:'Não foi possível autenticar esta consulta'};
     }
     return res.json();
   } catch(e) {
@@ -1050,7 +1053,8 @@ async function fazerLogin() {
     localStorage.removeItem('bb_token');
     sessionStorage.setItem('bb_token', data.token);
     // Reinicia toda a página, não reaproveita DOM, módulos ou requisições da sessão anterior.
-    location.replace(location.pathname+location.search);
+    usuario = data.usuario;
+    entrarNoPortal();
   } catch(e) {
     err.textContent = 'Não foi possível conectar ao servidor';
   } finally {
