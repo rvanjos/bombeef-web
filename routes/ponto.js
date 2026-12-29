@@ -325,7 +325,11 @@ module.exports = function(pool) {
     const extra=calcularExtraMinutos(horas,p.jornada_horas_efetiva,p.troca_folga,p.entrada,p.saida,p.horario_entrada_efetivo,p.horario_saida_efetivo);
     // As batidas atuais prevalecem sobre a confirmação antiga de almoço corrido.
     const intervalo=intervaloApurado(p,p.intervalo_min_efetivo);
-    const precisaAprovacao=!p.troca_folga && (extra>0 || intervalo>0 || !!p.entrada_antecipada_motivo);
+    const horarioPrevisto=String(p.horario_entrada_efetivo||'').slice(0,5);
+    const antecipacao=p.entrada && /^\d{2}:\d{2}$/.test(horarioPrevisto)
+      ? Number(horarioPrevisto.slice(0,2))*60+Number(horarioPrevisto.slice(3,5))-minutosSaoPaulo(p.entrada) : 0;
+    const antecipacaoRelevante=!!p.entrada_antecipada_motivo && antecipacao>15;
+    const precisaAprovacao=!p.troca_folga && (extra>0 || intervalo>0 || antecipacaoRelevante);
     const novoStatus=precisaAprovacao
       ? (['aprovado','rejeitado'].includes(p.aprovacao_status) ? 'pendente' : 'pendente')
       : 'nao_aplicavel';
@@ -427,7 +431,7 @@ module.exports = function(pool) {
         const horario=String(previsto?.horario_entrada||'').slice(0,5);
         if(!previsto?.folga && /^\d{2}:\d{2}$/.test(horario)){
           const faltam=Math.ceil((timestampSaoPaulo(dataRef+'T'+horario)-agora)/60000);
-          if(faltam>0){
+          if(faltam>15){
             motivoEntrada=String(req.body.motivo_entrada_antecipada||'').trim().slice(0,500);
             if(req.body.confirmar_entrada_antecipada!==true || !motivoEntrada){
               return res.status(409).json({ok:false,confirmacao_necessaria:true,tipo:'entrada_antecipada',
