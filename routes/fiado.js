@@ -665,7 +665,20 @@ module.exports = function(pool, app) {
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });
 
-  r.get('/permissoes', (req,res)=>res.json({ok:true,data:{corrigir_pagamentos:correcaoPagamento.podeCorrigir(req.user)}}));
+  r.get('/negociacao/:cliente',async(req,res)=>{
+    if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Simulação exclusiva do administrador.'});
+    const id=Number(req.params.cliente),loja=req.user.lojaId;
+    if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Cliente inválido.'});
+    try{
+      const {rows}=await pool.query(`SELECT v.id,v.data_compra,v.total_final,v.saldo_restante,
+        (SELECT json_agg(json_build_object('id',i.id,'nome',i.nome_produto,'qtd',i.quantidade,'venda',i.valor_unit_venda,'custo',i.valor_unit_custo) ORDER BY i.id)
+         FROM itens_venda_fiado i WHERE i.venda_id=v.id AND i.loja_id=v.loja_id) AS itens
+        FROM vendas_fiado v JOIN clientes_fiado c ON c.id=v.cliente_id AND c.loja_id=v.loja_id
+        WHERE v.cliente_id=$1 AND v.loja_id=$2 AND c.tipo_cliente<>'funcionario' AND v.status IN ('aberto','parcial') AND v.saldo_restante>0 ORDER BY v.data_compra,v.id`,[id,loja]);
+      res.json({ok:true,data:rows});
+    }catch(e){res.status(500).json({ok:false,erro:'Não foi possível consultar as compras abertas.'});}
+  });
+  r.get('/permissoes', (req,res)=>res.json({ok:true,data:{simular_cobranca:req.user?.perfil==='admin',corrigir_pagamentos:correcaoPagamento.podeCorrigir(req.user)}}));
   const exigirCorrecao=(req,res,next)=>correcaoPagamento.podeCorrigir(req.user)?next():res.status(403).json({ok:false,erro:'A correção exige administrador ou gerente com permissão específica.'});
   r.get('/pagamentos/:id/correcao',exigirCorrecao,async(req,res)=>{
     try{

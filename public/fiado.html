@@ -513,7 +513,7 @@ document.addEventListener('DOMContentLoaded',restaurarColunasFiado);
     </div>
     <!-- Barra de filtros do extrato -->
     <div class="fiado-ext-saldos"><div><span>Dívida em aberto</span><strong id="ext-divida">—</strong></div><div><span>Crédito disponível</span><strong id="ext-credito">—</strong></div><div><span>Movimentações</span><strong>Vendas e pagamentos</strong></div></div>
-    <div id="ext-filtros" style="padding:10px 14px;background:var(--bg);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+    <div style="padding:8px 14px" id="ext-negociar" hidden><button class="btn btn-sm" style="background:#8b0000;color:white" onclick="abrirSimuladorFiado()">Simular cobrança / negociar compras</button></div><div id="ext-filtros" style="padding:10px 14px;background:var(--bg);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <select id="ext-tipo-filtro" onchange="onExtFiltroChange()" style="padding:6px 10px;border:1px solid var(--border);border-radius:7px;font-size:12px;background:var(--white);font-family:'DM Sans',sans-serif;cursor:pointer">
         <option value="tudo">📋 Tudo</option>
         <option value="mes">📅 Por mês</option>
@@ -691,6 +691,7 @@ async function carregarTudo() {
     api.get('/api/fiado/permissoes'),
   ]);
   _podeCorrigirPagamento=!!ra?.data?.corrigir_pagamentos;
+  document.getElementById('ext-negociar').hidden=!ra?.data?.simular_cobranca;
   if (rc.ok) _clientes = rc.data;
   if (rv.ok) _vendas   = rv.data;
   if (rp.ok) _pagamentos = rp.data;
@@ -2406,6 +2407,50 @@ async function salvarEdicaoVenda() {
     }, 400);
   });
 })();
+</script>
+<dialog id="neg-fiado" style="border:0;border-radius:16px;padding:0;width:min(900px,96vw);max-height:90vh;margin:auto;box-shadow:0 15px 70px #0005;color:#262626">
+<header style="background:#8b0000;color:white;padding:16px 20px"><h2 style="font-size:19px">Simulador de cobrança</h2><p id="neg-cliente" style="font-size:13px"></p></header>
+<div style="padding:16px;overflow:auto">
+<p style="font-size:12px;color:#666">Selecione compras em aberto. A simulação não altera o saldo nem registra pagamentos. Valores já abatidos são descontados de cada cenário.</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-gray btn-sm" onclick="selecionarNegFiado(true)">Selecionar todas</button><button class="btn btn-gray btn-sm" onclick="selecionarNegFiado(false)">Limpar</button><label>Desconto sobre venda (%) <input id="neg-pct" type="number" min="0" max="100" step="0.01" value="15" oninput="calcularNegFiado()" style="width:80px"></label></div>
+<div id="neg-compras"></div><div id="neg-totais" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:14px 0"></div>
+<label>Valor para cobrar (R$) <input id="neg-valor" type="number" min="0" step=".01" oninput="negManual=true" style="width:130px"></label>
+<p id="neg-msg" role="status" style="font-size:12px;color:#8b0000;margin:8px 0"></p>
+<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-gray" onclick="document.getElementById('neg-fiado').close()">Fechar</button><button class="btn btn-green" onclick="copiarNegFiado()">Copiar cobrança para WhatsApp</button></div></div></dialog>
+<style>#neg-fiado::backdrop{background:#0008}#neg-fiado input[type=checkbox]{accent-color:#8b0000}#neg-fiado input[type=number]{padding:7px;border:1px solid #ddd;border-radius:6px}#neg-compras details{border:1px solid #e5dfd9;border-radius:9px;padding:10px;margin:8px 0}#neg-compras summary{font-weight:700;cursor:pointer}#neg-compras table{width:100%;font-size:12px;border-collapse:collapse}#neg-compras td,#neg-compras th{padding:6px;border-bottom:1px solid #eee;text-align:left}#neg-totais button{border:1px solid #e4ddd7;border-radius:9px;background:#faf7f4;padding:12px;text-align:left;cursor:pointer;color:#333}#neg-totais strong{display:block;font-size:20px;color:#8b0000}</style>
+<script>
+let negCompras=[],negManual=false,negSeq=0,negNome='';
+const negEl=id=>document.getElementById(id);
+const negCent=v=>Math.round(Number(v)*100);
+async function abrirSimuladorFiado(){
+ const id=Number(window._extratoClienteId),seq=++negSeq,d=negEl('neg-fiado');negCompras=[];negManual=false;negNome=negEl('ext-titulo').textContent;negEl('neg-cliente').textContent=negNome;negEl('neg-compras').replaceChildren();negEl('neg-totais').replaceChildren();negEl('neg-valor').value='';negEl('neg-msg').textContent='Consultando compras...';d.showModal();
+ try{const r=await api.get('/api/fiado/negociacao/'+id);if(seq!==negSeq||!d.open)return;if(!r.ok)throw Error(r.erro);negCompras=r.data||[];negEl('neg-msg').textContent=negCompras.length?'':'Nenhuma compra em aberto.';
+ for(const v of negCompras){const det=document.createElement('details'),sum=document.createElement('summary'),chk=document.createElement('input');chk.type='checkbox';chk.checked=true;chk.dataset.negId=v.id;chk.onchange=()=>{negManual=false;calcularNegFiado()};chk.onclick=e=>e.stopPropagation();sum.append(chk,document.createTextNode(' Compra '+String(v.data_compra).slice(0,10).split('-').reverse().join('/')+' · Saldo '+fmt.brl(v.saldo_restante)));det.append(sum);
+ const wrap=document.createElement('div');wrap.style.overflowX='auto';const t=document.createElement('table');wrap.append(t);det.append(wrap);const header=t.insertRow();for(const x of ['Produto','Qtd.','Venda unit.','Custo unit.']){const th=document.createElement('th');th.textContent=x;header.append(th);}
+ for(const it of v.itens||[]){const row=t.insertRow();for(const x of [it.nome,it.qtd,fmt.brl(it.venda),fmt.brl(it.custo)])row.insertCell().textContent=x;}
+ negEl('neg-compras').append(det);}
+ calcularNegFiado();
+ }catch(e){negEl('neg-msg').textContent=e.message;}
+}
+function selecionarNegFiado(v){negEl('neg-compras').querySelectorAll('input').forEach(c=>c.checked=v);negManual=false;calcularNegFiado();}
+function negSelecionadas(){const ids=new Set([...negEl('neg-compras').querySelectorAll('input:checked')].map(c=>Number(c.dataset.negId)));return negCompras.filter(v=>ids.has(Number(v.id)));}
+function calcularNegFiado(){
+ const vs=negSelecionadas(),pct=Number(negEl('neg-pct').value),out=negEl('neg-totais');out.replaceChildren();
+ if(!Number.isFinite(pct)||pct<0||pct>100){negEl('neg-msg').textContent='Informe desconto entre 0 e 100%.';return;}
+ let atual=0,venda=0,custo=0,desc=0,semCusto=false;
+ for(const v of vs){const saldo=negCent(v.saldo_restante),abatido=Math.max(0,negCent(v.total_final)-saldo),itens=v.itens||[];
+ const bruto=itens.reduce((a,i)=>a+negCent(Number(i.qtd)*Number(i.venda)),0),base=itens.reduce((a,i)=>a+negCent(Number(i.qtd)*Number(i.custo)),0);
+ if(!itens.length||itens.some(i=>!(Number(i.custo)>0)))semCusto=true;
+ atual+=saldo;venda+=Math.max(0,bruto-abatido);custo+=Math.max(0,base-abatido);desc+=Math.max(0,Math.round(bruto*(1-pct/100))-abatido);}
+ for(const [label,val] of [['Saldo atual',atual],['Preço normal',venda],['Desconto '+pct+'%',desc],['Preço de custo',semCusto?null:custo]]){const b=document.createElement('button');b.type='button';b.append(document.createTextNode(label));const st=document.createElement('strong');st.textContent=val===null?'Indisponível':fmt.brl(val/100);b.append(st);b.disabled=val===null||!vs.length;b.onclick=()=>{negManual=true;negEl('neg-valor').value=(val/100).toFixed(2)};out.append(b);}
+ if(!negManual)negEl('neg-valor').value=(atual/100).toFixed(2);
+ negEl('neg-msg').textContent=vs.length+' compra(s) selecionada(s). '+(semCusto?'Há itens sem custo válido; cenário a custo indisponível. ':'')+'Clique em um cenário para escolher o valor.';
+}
+async function copiarNegFiado(){
+ const vs=negSelecionadas(),v=Number(negEl('neg-valor').value);if(!vs.length||!Number.isFinite(v)||v<0||!negEl('neg-valor').value){negEl('neg-msg').textContent='Selecione compras e informe o valor.';return;}
+ const msg='Olá, '+negNome+'! Segue o valor para acerto das '+vs.length+' compra(s) em aberto: '+fmt.brl(v)+'. Referências: '+vs.map(x=>String(x.data_compra).slice(0,10).split('-').reverse().join('/')+' (#'+x.id+')').join(', ')+'.';
+ try{await navigator.clipboard.writeText(msg);negEl('neg-msg').textContent='Cobrança copiada. Nenhuma alteração foi feita no saldo.';}catch(e){negEl('neg-msg').textContent='Não foi possível copiar automaticamente.';}
+}
 </script>
 </body>
 </html>
