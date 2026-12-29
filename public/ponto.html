@@ -161,7 +161,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 .aprov-conteudo{padding:12px 18px}.aprov-card{padding:12px;border-radius:10px}.aprov-card:has(.aprov-ponto-check:checked){padding:11px}.aprov-card-titulo{gap:5px}.aprov-card-titulo strong{font-size:14px}.aprov-card-titulo span{font-size:11px;padding:3px 6px}.aprov-batidas{margin-top:8px;gap:5px}.aprov-batida{padding:6px 8px;gap:1px;border-radius:7px}.aprov-batida strong{font-size:19px}.aprov-batida small{font-size:10px}.aprov-batida span{font-size:10px}.aprov-motivos{margin:7px 0;gap:4px}.aprov-motivos span{font-size:10px;padding:3px 6px}.aprov-cabecalho{padding:12px 18px}.aprov-filtros{padding:8px 18px}.aprov-rodape{padding:10px 18px}.aprov-card button{line-height:1.2}
 @media(max-width:1050px){#aprov-ponto-lista{grid-template-columns:1fr}}@media(max-width:600px){.aprov-conteudo{padding:8px}.aprov-card{padding:10px}.aprov-card:has(.aprov-ponto-check:checked){padding:9px}.aprov-batidas{grid-template-columns:repeat(4,minmax(0,1fr))}.aprov-batida{padding:5px 4px}.aprov-batida strong{font-size:16px}.aprov-batida small{font-size:9px}.aprov-cabecalho,.aprov-filtros{padding:8px 10px}}
 </style>
-</head>
+<style>#decisao-dialog::backdrop{background:#0007}</style></head>
 <body>
 
 <!-- Header -->
@@ -1052,16 +1052,35 @@ function filtrarAprovacoesPonto(){
   atualizarSelecaoAprovacoesPonto();
 }
 function limparFiltrosAprovacoesPonto(){['aprov-func','aprov-de','aprov-ate'].forEach(id=>document.getElementById(id).value='');filtrarAprovacoesPonto();}
-async function decidirAprovacoesPonto(decisao){
+let decisaoPontoAtual=null;
+function decidirAprovacoesPonto(decisao){
   const ids=[...document.querySelectorAll('.aprov-ponto-check:checked')].filter(x=>!x.closest('.aprov-card')?.hidden).map(x=>Number(x.value));
-  if(!ids.length){showToast('⚠️ Selecione ao menos um lançamento');return;}
-  const obs=window.prompt(decisao==='aprovado'?'Observação da aprovação (opcional):':'Motivo obrigatório da recusa. Houve trabalho ou apenas presença por escolha própria? Esta decisão abrange também eventual intervalo suprimido da ocorrência.','');
-  if(obs===null)return;
-  if(decisao==='rejeitado'&&!obs.trim()){showToast('Informe o motivo da recusa. As batidas originais serão preservadas.');return;}
-  const d=await api.post('/api/ponto/aprovacoes/decidir-lote',{ids,decisao,observacao:obs});
-  if(!d.ok){showToast('❌ '+d.erro);return;}
-  showToast('✅ '+d.quantidade+' lançamento(s) '+(decisao==='aprovado'?'aprovado(s)':'rejeitado(s)'));
-  await abrirAprovacoesPonto(); await atualizarBadgeAprovacoesPonto();
+  if(!ids.length){showToast('Selecione ao menos um lançamento');return;}
+  const rejeitar=decisao==='rejeitado',d=document.getElementById('decisao-dialog');
+  decisaoPontoAtual={ids,decisao};
+  document.getElementById('decisao-titulo').textContent=rejeitar?'Recusar ocorrências':'Aprovar jornada';
+  document.getElementById('decisao-resumo').textContent=ids.length+' lançamento(s) selecionado(s)';
+  document.getElementById('decisao-aviso').textContent=rejeitar?'As batidas originais serão preservadas. A decisão também abrange eventual intervalo suprimido. Informe se houve trabalho no período.':'Confira os registros selecionados antes de confirmar. As batidas originais serão preservadas.';
+  const lista=document.getElementById('decisao-lista');lista.replaceChildren();
+  for(const p of aprovItensPonto.filter(x=>ids.includes(Number(x.id)))){const li=document.createElement('li');li.textContent=p.funcionario_nome+' · '+String(p.data_ref).slice(0,10).split('-').reverse().join('/');lista.append(li);}
+  const obs=document.getElementById('decisao-obs');obs.value='';obs.required=rejeitar;
+  document.getElementById('decisao-label').textContent=rejeitar?'Motivo da recusa (obrigatório)':'Observação (opcional)';
+  document.getElementById('decisao-erro').textContent='';
+  document.getElementById('decisao-confirmar').textContent=rejeitar?'Confirmar recusa':'Confirmar aprovação';
+  d.showModal();
+}
+async function salvarDecisaoPonto(e){
+  e.preventDefault();const d=document.getElementById('decisao-dialog'),btn=document.getElementById('decisao-confirmar'),erro=document.getElementById('decisao-erro'),atual=decisaoPontoAtual;
+  if(!atual||btn.disabled)return;
+  const observacao=document.getElementById('decisao-obs').value.trim();
+  if(atual.decisao==='rejeitado'&&!observacao){erro.textContent='Informe o motivo da recusa.';return;}
+  btn.disabled=true;document.getElementById('decisao-cancelar').disabled=true;erro.textContent='';
+  try{
+    const r=await api.post('/api/ponto/aprovacoes/decidir-lote',{...atual,observacao});
+    if(!r.ok)throw Error(r.erro||'Não foi possível registrar a decisão.');
+    d.close();showToast('Decisão registrada: '+r.quantidade+' lançamento(s).');
+    await abrirAprovacoesPonto();await atualizarBadgeAprovacoesPonto();
+  }catch(e){erro.textContent=e.message;}finally{btn.disabled=false;document.getElementById('decisao-cancelar').disabled=false;}
 }
 async function marcarTrocaFolga(id){
   const data=window.prompt('Qual foi a data da folga compensada? (AAAA-MM-DD)','');
@@ -1265,5 +1284,15 @@ window.addEventListener('message', function(e){
   </div>
 </div>
 <dialog id="ajuste-dialog" style="border:0;border-radius:16px;width:min(680px,96vw);max-height:90vh;margin:auto;padding:20px;color:var(--text);box-shadow:0 20px 80px #0004"><form onsubmit="salvarAjustePonto(event)"><h2 style="font-size:20px">Ajustar batidas</h2><p id="ajuste-identificacao" style="font-weight:700;margin:8px 0"></p><p style="font-size:13px;color:var(--muted);margin-bottom:14px">Marque somente os horários que deseja alterar. Os demais serão preservados exatamente como registrados.</p><div id="ajuste-campos"></div><label style="display:block;font-weight:700;margin:14px 0 6px">Justificativa do ajuste<textarea id="ajuste-motivo" required rows="3" maxlength="1000" style="display:block;width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font:inherit;margin-top:6px"></textarea></label><p id="ajuste-erro" role="alert" style="color:#991b1b;font-size:13px"></p><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button type="button" class="btn-cancelar" onclick="document.getElementById('ajuste-dialog').close()">Cancelar</button><button id="ajuste-salvar" class="btn-confirmar" type="submit">Salvar alterações</button></div></form></dialog>
+<dialog id="decisao-dialog" aria-labelledby="decisao-titulo" style="border:0;border-radius:16px;width:min(460px,94vw);max-height:90vh;margin:auto;padding:0;color:var(--text);box-shadow:0 20px 70px #0004">
+<form onsubmit="salvarDecisaoPonto(event)">
+<header style="background:#8b0000;color:white;padding:20px 22px"><h2 id="decisao-titulo" style="font-size:20px"></h2><p id="decisao-resumo" style="font-size:13px;margin-top:5px;opacity:.9"></p></header>
+<div style="padding:20px 22px"><ul id="decisao-lista" style="max-height:130px;overflow:auto;background:#f7f4f1;border-radius:9px;padding:10px 12px 10px 28px;font-size:13px;line-height:1.7"></ul>
+<p id="decisao-aviso" style="font-size:12px;color:var(--muted);margin:12px 0"></p>
+<label for="decisao-obs" id="decisao-label" style="font-size:13px;font-weight:700"></label>
+<textarea id="decisao-obs" maxlength="1000" rows="3" placeholder="Digite aqui..." style="display:block;width:100%;border:1px solid #ddd;border-radius:8px;padding:10px;font:inherit;margin-top:6px;resize:vertical"></textarea>
+<p id="decisao-erro" role="alert" style="color:#991b1b;font-size:12px;margin-top:8px"></p>
+<footer style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button id="decisao-cancelar" type="button" class="btn-cancelar" onclick="document.getElementById('decisao-dialog').close()">Cancelar</button><button type="submit" id="decisao-confirmar" class="btn-confirmar"></button></footer></div>
+</form></dialog>
 </body>
 </html>
