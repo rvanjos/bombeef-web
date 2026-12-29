@@ -1178,6 +1178,22 @@ module.exports = function(pool) {
       return res.status(400).json({ok:false,erro:'Confira horários e intervalo.'});
     try{
       if(func!==null){const {rows}=await pool.query('SELECT id FROM funcionarios WHERE loja_id=$1 AND id=$2',[loja,func]);if(!rows.length)return res.status(404).json({ok:false,erro:'Funcionário não encontrado nesta loja.'});}
+      if(Array.isArray(b.equipe)){
+        if(func!==null||!b.equipe.length||b.equipe.length>200||b.equipe.some(x=>!Number.isSafeInteger(x.id)||typeof x.trabalha!=='boolean')||new Set(b.equipe.map(x=>x.id)).size!==b.equipe.length)
+          return res.status(400).json({ok:false,erro:'Seleção de equipe inválida.'});
+        if(tipo!=='trabalho'&&b.equipe.some(x=>x.trabalha))return res.status(400).json({ok:false,erro:'Informe o horário para quem trabalha.'});
+        const c=await pool.connect();
+        try{
+          await c.query('BEGIN');
+          const {rows:fs}=await c.query('SELECT id FROM funcionarios WHERE loja_id=$1 AND ativo=true AND COALESCE(usa_ponto,true) AND NOT COALESCE(freelancer,false)',[loja]);
+          if(fs.length!==b.equipe.length||!fs.every(f=>b.equipe.some(x=>x.id===Number(f.id))))throw Error('A equipe mudou. Atualize a lista.');
+          for(const x of b.equipe){
+            await c.query(`INSERT INTO ponto_horarios_especiais(loja_id,funcionario_id,data,tipo,horario_entrada,horario_saida,intervalo_min,jornada_min,motivo,usuario_id)
+              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[loja,x.id,data,x.trabalha?'trabalho':tipo==='feriado'?'feriado':'folga',x.trabalha?entrada:null,x.trabalha?saida:null,x.trabalha?intervalo:0,x.trabalha?jornada:0,motivo,req.user.id]);
+          }
+          await c.query('COMMIT');return res.json({ok:true});
+        }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+      }
       await pool.query(`INSERT INTO ponto_horarios_especiais(loja_id,funcionario_id,data,tipo,horario_entrada,horario_saida,intervalo_min,jornada_min,motivo,usuario_id,ativo)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[loja,func,data,tipo,entrada,saida,intervalo,jornada,motivo,req.user.id,b.ativo!==false]);
       res.json({ok:true});
