@@ -567,6 +567,18 @@ main{padding:16px;background:#f8f6f3}
         <div id="eq-resultado" style="overflow:auto" aria-live="polite"></div>
       </details>
     </section>
+    <section class="ja-card" style="margin-bottom:14px">
+      <details style="padding:16px" ontoggle="if(this.open)carregarEspeciaisRH()">
+        <summary><strong>Calendário de horários especiais</strong></summary>
+        <p class="ja-card-note">Cadastre feriados, fechamento da loja ou horários diferentes em datas específicas, inclusive anteriores. A escala semanal e as batidas são preservadas. Horários gerais respeitam folgas existentes quando há escala cadastrada; use a opção individual para exceções.</p>
+        <form id="especial-form" onsubmit="salvarEspecialRH(event)" class="ja-flow" style="margin-top:12px">
+          <div class="ja-fields"><label>Data<input type="date" name="data" required></label><label>Aplicar a<select name="funcionario_id" id="especial-func"><option value="">Toda a equipe</option></select></label><label>Funcionamento<select name="tipo" onchange="especialTipoRH()"><option value="trabalho">Horário especial</option><option value="feriado">Loja fechada / feriado</option><option value="folga">Folga</option></select></label></div>
+          <div class="ja-fields" id="especial-horas"><label>Entrada<input type="time" name="entrada" required></label><label>Saída<input type="time" name="saida" required></label><label>Intervalo (minutos)<input type="number" name="intervalo" min="0" max="720" value="0" required></label></div>
+          <label>Motivo<input name="motivo" required maxlength="300" placeholder="Ex.: Véspera de Natal"></label>
+          <div><button class="btn btn-gray" type="submit">Salvar horário especial</button></div>
+        </form><p id="especial-status" role="status"></p><div id="especial-lista" style="overflow:auto"></div>
+      </details>
+    </section>
     <div id="ja-aviso" class="ja-card ja-card-body" role="status">Selecione um funcionário para ver os horários, as folgas e os afastamentos.</div>
     <div class="ja-grid" id="ja-editor" hidden>
       <section class="ja-card">
@@ -3268,6 +3280,39 @@ window.addEventListener('message',e=>{
     }, 400);
   });
 })();
+</script>
+<script>
+function especialTipoRH(){
+ const f=document.getElementById('especial-form'),trabalho=f.elements.tipo.value==='trabalho';
+ document.getElementById('especial-horas').hidden=!trabalho;
+ for(const k of ['entrada','saida','intervalo'])f.elements[k].disabled=!trabalho;
+}
+async function carregarEspeciaisRH(){
+ const st=document.getElementById('especial-status'),sel=document.getElementById('especial-func'),lista=document.getElementById('especial-lista');
+ try{
+ const [r,fs]=await Promise.all([BB.api.get('/api/ponto/horarios-especiais'),BB.api.get('/api/ponto/funcionarios')]);
+ if(!r.ok)throw Error(r.erro);
+ const anterior=sel.value;sel.replaceChildren(new Option('Toda a equipe',''));
+ for(const f of fs.data||[])sel.append(new Option(f.nome,f.id));sel.value=anterior;
+ lista.replaceChildren();
+ const vistos=new Set();
+ for(const e of r.data||[]){
+ const chave=e.data+'|'+e.funcionario_id,atual=!vistos.has(chave);vistos.add(chave);
+ const linha=document.createElement('div');linha.style.cssText='padding:10px 0;border-bottom:1px solid #e5e5e5';
+ const titulo=document.createElement('strong');titulo.textContent=String(e.data).slice(0,10).split('-').reverse().join('/')+' · '+(e.funcionario_nome||'Toda a equipe')+' · '+(!atual?'Histórico':e.ativo?'Vigente':'Cancelado');linha.append(titulo);
+ const p=document.createElement('p');p.textContent=(e.tipo==='trabalho'?String(e.horario_entrada).slice(0,5)+'–'+String(e.horario_saida).slice(0,5)+' · Intervalo '+e.intervalo_min+' min':e.tipo==='feriado'?'Feriado / fechado':'Folga')+' · '+e.motivo+' · '+(e.usuario_nome||'');linha.append(p);
+ if(atual&&e.ativo){const btn=document.createElement('button');btn.type='button';btn.className='btn btn-gray btn-sm';btn.textContent='Editar';btn.onclick=()=>{const f=document.getElementById('especial-form');f.elements.data.value=String(e.data).slice(0,10);sel.value=e.funcionario_id||'';f.elements.tipo.value=e.tipo;f.elements.entrada.value=String(e.horario_entrada||'').slice(0,5);f.elements.saida.value=String(e.horario_saida||'').slice(0,5);f.elements.intervalo.value=e.intervalo_min;f.elements.motivo.value='';especialTipoRH();f.scrollIntoView({block:'center'});};linha.append(btn);
+ const cancelar=document.createElement('button');cancelar.type='button';cancelar.className='btn btn-gray btn-sm';cancelar.textContent='Cancelar exceção';cancelar.onclick=async()=>{const motivo=prompt('Motivo do cancelamento');if(!motivo?.trim())return;const d=await BB.api.post('/api/ponto/horarios-especiais',{data:String(e.data).slice(0,10),funcionario_id:e.funcionario_id,tipo:'folga',motivo,ativo:false});if(!d.ok){st.textContent=d.erro;return;}await carregarEspeciaisRH();};linha.append(cancelar);}
+ lista.append(linha);
+ }
+ st.textContent=r.data?.length?'':'Nenhum horário especial cadastrado.';
+ }catch(e){st.textContent=e.message;}
+}
+async function salvarEspecialRH(e){
+ e.preventDefault();const f=e.currentTarget,btn=f.querySelector('button[type=submit]'),st=document.getElementById('especial-status');
+ if(btn.disabled)return;btn.disabled=true;
+ try{const dados=Object.fromEntries(new FormData(f));const r=await BB.api.post('/api/ponto/horarios-especiais',dados);if(!r.ok)throw Error(r.erro);f.reset();especialTipoRH();await carregarEspeciaisRH();st.textContent='Horário especial salvo. Consulte novamente o cartão de ponto.';}catch(e){st.textContent=e.message;}finally{btn.disabled=false;}
+}
 </script>
 </body>
 </html>
