@@ -38,7 +38,7 @@ function retPoliticaFormulario(trocouModalidade){
 }
 const retPolEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const retPolStatus={aguardando:'Desconto aguardando proprietário',cobrar_etiqueta:'Desconto recusado · preço de etiqueta a cobrar',registrado:'Registrado pelo preço de etiqueta',aprovado:'Desconto aprovado',pago_etiqueta:'Quitado pelo preço de etiqueta'};
-let retPolLinhas=[],retPolReq=0,retPolPendenciasVistas=new Set();
+let retPolLinhas=[],retPolReq=0,retPolPendenciasVistas=new Set(),retPolSelecionados=new Set(),retPolLote=false;
 function contextoRetPolitica(){
   return window.retPoliticaContexto?.() || {
     permissoes:permissoesRet,funcionarioProprioId,funcionarios,mes:mesAtual,
@@ -71,6 +71,7 @@ async function carregarRetPolitica(){
   const tratar=p=>p.status==='cobrar_etiqueta'||divergente(p);
   const fila=equipe?visiveis.filter(aprovar):visiveis;
   const tratativas=equipe?visiveis.filter(tratar):[];
+  retPolSelecionados=new Set([...retPolSelecionados].filter(id=>fila.some(p=>Number(p.id)===id)&&permissoesRet.aprovarDesconto));
   const historico=equipe?visiveis.filter(p=>!aprovar(p)&&!tratar(p)):[];
   const pend=fila.filter(p=>aprovar(p)||tratar(p)||(!equipe&&Number(funcionarioProprioId)===Number(p.funcionario_id)&&!p.ciencia_em)).length;
   const novasPendencias=fila.filter(aprovar).some(p=>!retPolPendenciasVistas.has(p.id));
@@ -79,7 +80,7 @@ async function carregarRetPolitica(){
       const proprio=Number(funcionarioProprioId)===Number(p.funcionario_id),div=p.divergencia_em&&!p.resolvido_em;
       const botoes=[];
       if(permissoesRet.aprovarDesconto&&p.status==='aguardando'&&!div){
-        botoes.push('<button type="button" class="btn btn-s" onclick="abrirEdicaoRetPolitica('+Number(p.id)+')">Editar quantidades</button>',
+        botoes.push('<button type="button" class="btn btn-s" onclick="abrirEdicaoRetPolitica('+Number(p.id)+')">Ajustar itens e custo</button>',
           retPolBtn(p.id,'aprovar','Aprovar desconto'),retPolBtn(p.id,'recusar','Recusar desconto · informar motivo'));
         if(p.pix_apos_aprovacao)botoes.push(retPolBtn(p.id,'aprovar_pix','Aprovar e confirmar Pix recebido'));
       }
@@ -88,12 +89,12 @@ async function carregarRetPolitica(){
       if(proprio&&!p.divergencia_em)botoes.push(retPolBtn(p.id,'divergencia','Informar divergência'));
       if(permissoesRet.aprovarDesconto&&div)botoes.push(retPolBtn(p.id,'resolver','Registrar tratativa'));
       const data=v=>v?new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}):'—';
-      return '<article class="ret-politica-item"><strong>'+retPolEsc(p.funcionario_nome)+' · '+retPolEsc(p.modalidade==='irregular'&&p.status==='cobrar_etiqueta'?'Ocorrência registrada · cobrar etiqueta à vista':retPolStatus[p.status])+'</strong>'+
+      return '<article class="ret-politica-item ret-aprov-card">'+(permissoesRet.aprovarDesconto&&aprovar(p)?'<label class="ret-aprov-check"><input type="checkbox" data-ret-aprov="'+Number(p.id)+'" '+(retPolSelecionados.has(Number(p.id))?'checked':'')+' onchange="selecionarRetPol('+Number(p.id)+',this.checked)"> Selecionar</label>':'')+'<strong>'+retPolEsc(p.funcionario_nome)+' · '+retPolEsc(p.modalidade==='irregular'&&p.status==='cobrar_etiqueta'?'Ocorrência registrada · cobrar etiqueta à vista':retPolStatus[p.status])+'</strong>'+
         '<p>Retirada em '+data(p.retirada_em)+' · Registrada por '+retPolEsc(p.gerente_nome)+' em '+data(p.criado_em)+'</p>'+
-        '<ul style="margin:5px 0 5px 18px">'+p.itens.map(i=>{
+        '<div class="ret-aprov-table"><table><thead><tr><th>Produto</th><th>Qtd.</th><th>Valor unitário aplicado</th><th>Total</th></tr></thead><tbody>'+p.itens.map(i=>{
           const unit=p.modalidade==='beneficio'&&['aguardando','aprovado'].includes(p.status)?i.beneficio:i.etiqueta;
-          return '<li>'+retPolEsc(i.descricao)+(i.sem_beneficio?' · Sem benefício':'')+' · '+retPolEsc(i.qtd)+' × '+fmt.brl(unit)+' = '+fmt.brl(Math.round(i.qtd*unit*100)/100)+(i.ajuste_preco?' · Ajuste: '+fmt.brl(i.ajuste_preco.anterior)+' → '+fmt.brl(i.ajuste_preco.valor)+' ('+retPolEsc(i.ajuste_preco.motivo)+')':'')+'</li>';
-        }).join('')+'</ul>'+
+          return '<tr><td>'+retPolEsc(i.descricao)+(i.sem_beneficio?' · Sem benefício':'')+(i.ajuste_preco?'<small> Custo corrigido: '+fmt.brl(i.ajuste_preco.anterior)+' → '+fmt.brl(i.ajuste_preco.valor)+' · '+retPolEsc(i.ajuste_preco.motivo)+'</small>':'')+'</td><td>'+retPolEsc(i.qtd)+'</td><td>'+fmt.brl(unit)+'</td><td>'+fmt.brl(Math.round(i.qtd*unit*100)/100)+'</td></tr>';
+        }).join('')+'</tbody></table></div>'+
         '<p>Etiqueta: <b>'+fmt.brl(p.total_etiqueta)+'</b>'+(p.modalidade==='beneficio'?' · Com benefício: <b>'+fmt.brl(p.total_beneficio)+'</b>':'')+'</p>'+
         (p.pix_apos_aprovacao?'<p>'+(p.recebido_em?'Recebimento confirmado.':'Pix solicitado · confira o recebimento antes de dar baixa.')+'</p>':'')+
         (p.referencia?'<p>Autorização: '+retPolEsc(p.referencia)+'</p>':'')+
@@ -106,7 +107,7 @@ async function carregarRetPolitica(){
   };
   box.innerHTML='<details id="ret-politica-conferencia" class="ret-politica-painel" '+((novasPendencias||((!equipe||fila.length>0)&&(detalhesAberto??pend>0)))?'open':'')+'><summary>Conferência e aprovações'+(pend?' · '+pend+' para conferir':'')+'</summary>'+
     '<p style="margin-top:8px">'+(equipe?'Após a aprovação, consulte o lançamento na lista de retiradas abaixo.':'O desconto depende de aprovação do proprietário. Dar ciência não autoriza desconto em folha.')+'</p>'+
-    (fila.map(card).join('')||'<p style="padding:8px 0">'+(equipe?'Nenhuma aprovação pendente.':'Nenhum registro neste período.')+'</p>')+'</details>';
+    (permissoesRet.aprovarDesconto&&fila.length?'<div class="ret-aprov-kpis"><div><small>Pendências</small><b>'+fila.length+'</b></div><div><small>Total etiqueta</small><b>'+fmt.brl(fila.reduce((s,p)=>s+Number(p.total_etiqueta),0))+'</b></div><div><small>Total benefício</small><b>'+fmt.brl(fila.reduce((s,p)=>s+Number(p.total_beneficio),0))+'</b></div></div><div class="ret-aprov-bar"><label><input type="checkbox" id="ret-aprov-todos" onchange="selecionarRetPolTodos(this.checked)"> Todas visíveis</label><b id="ret-aprov-contagem"></b><button class="btn btn-s" data-ret-lote onclick="decidirRetPolLote(\'aprovar\')">Aprovar selecionadas</button><button class="btn btn-s" data-ret-lote onclick="decidirRetPolLote(\'recusar\')">Recusar selecionadas</button></div>':'')+(fila.map(card).join('')||'<p style="padding:8px 0">'+(equipe?'Nenhuma aprovação pendente.':'Nenhum registro neste período.')+'</p>')+'</details>';
   if(tratativas.length)box.insertAdjacentHTML('beforeend','<details id="ret-politica-tratativas" class="ret-politica-painel" '+((tratativasAbertas??true)?'open':'')+'><summary>Cobranças e divergências · '+tratativas.length+'</summary>'+tratativas.map(card).join('')+'</details>');
   if(historico.length)box.insertAdjacentHTML('beforeend','<details id="ret-politica-historico" class="ret-politica-painel" '+(historicoAberto?'open':'')+'><summary>Histórico de decisões · '+historico.length+'</summary>'+historico.map(card).join('')+'</details>');
   if(permissoesRet.aprovarDesconto){
@@ -117,8 +118,10 @@ async function carregarRetPolitica(){
       '<button class="btn btn-s" onclick="retPoliticaRestringir(\'funcionario\')">Suspender benefício</button></div><div id="ret-restricoes-lista"></div></details>');
     carregarRestricoesRet();
   }
+  atualizarRetPolSelecao();
 }
 async function acaoRetPolitica(id,acao,btn){
+  if(retPolLote)return;
   if(btn.disabled)return;
   const p=retPolLinhas.find(x=>Number(x.id)===id);if(!p)return;
   const dados={versao:Number(p.versao||0)};
@@ -141,12 +144,13 @@ async function acaoRetPolitica(id,acao,btn){
   }finally{btn.disabled=false;}
 }
 function abrirEdicaoRetPolitica(id){
+  if(retPolLote)return;
   const p=retPolLinhas.find(x=>Number(x.id)===id);
   const el=document.getElementById('ret-edicao-'+id);
   if(!el||!p||p.status!=='aguardando'||!contextoRetPolitica().permissoes.aprovarDesconto)return;
   el.innerHTML='<form class="ret-politica-item" onsubmit="return enviarEdicaoRetPolitica('+id+',event)"><strong>Corrigir pedido antes de decidir</strong>'+
-    '<p>Altere a quantidade ou o peso. Use zero para retirar um item do pedido. Os preços unitários registrados serão mantidos.</p>'+
-    p.itens.map(i=>'<label style="display:block;margin:5px 0">'+retPolEsc(i.descricao)+' <input class="flt" type="number" name="qtd" min="0" max="999999" step="0.001" required value="'+Number(i.qtd)+'"></label>').join('')+
+    '<p>Altere quantidade ou custo unitário somente desta retirada. Use quantidade zero para remover um item. Produtos sem benefício mantêm a etiqueta.</p>'+
+    p.itens.map(i=>'<div class="ret-aprov-edit"><strong>'+retPolEsc(i.descricao)+'</strong><label>Quantidade / kg <input class="flt" type="number" name="qtd" min="0" max="999999" step="0.001" required value="'+Number(i.qtd)+'"></label><label>Custo unitário (R$) <input class="flt" type="number" name="custo" min="0.0001" max="999999" step="0.0001" required '+(i.sem_beneficio?'readonly':'')+' value="'+Number(i.beneficio)+'"></label><small>Etiqueta: '+fmt.brl(i.etiqueta)+'</small></div>').join('')+
     '<label style="display:block">Motivo da correção <input class="flt" name="motivo" required maxlength="1000"></label>'+
     '<div class="ret-politica-acoes"><button type="submit" class="btn btn-s">Salvar correção</button>'+
     '<button type="button" class="btn btn-s" onclick="this.form.remove()">Cancelar</button></div></form>';
@@ -159,7 +163,7 @@ function enviarEdicaoRetPolitica(id,event){
   const p=retPolLinhas.find(x=>Number(x.id)===id);
   if(!p)return false;
   const dados={versao:Number(p.versao||0),motivo:form.elements.motivo.value.trim(),
-    quantidades:Array.from(form.querySelectorAll('[name=qtd]'),el=>el.valueAsNumber)};
+    quantidades:Array.from(form.querySelectorAll('[name=qtd]'),el=>el.valueAsNumber),custos:Array.from(form.querySelectorAll('[name=custo]'),el=>el.valueAsNumber)};
   if(!dados.motivo){toast('Informe o motivo da correção.');return false;}
   btn.disabled=true;
   api.post('/api/retiradas/politica/'+id+'/editar',dados).then(async d=>{
@@ -181,4 +185,23 @@ async function retPoliticaRestringir(tipo,restabelecer){
   const motivo=prompt('Informe o motivo da alteração:');if(!motivo?.trim())return;
   const d=await api.post('/api/retiradas/politica-restricoes',{tipo,codigo,alvoId,ativo:!restabelecer,motivo});
   toast(d.ok?'Regra registrada.':d.erro);if(d.ok)await carregarRestricoesRet();
+}
+
+function atualizarRetPolSelecao(){
+ const checks=[...document.querySelectorAll('[data-ret-aprov]')];const n=checks.filter(c=>c.checked).length;
+ const c=document.getElementById('ret-aprov-contagem'),t=document.getElementById('ret-aprov-todos');
+ if(c)c.textContent=n+' selecionada(s)';if(t){t.checked=!!checks.length&&n===checks.length;t.indeterminate=n>0&&n<checks.length;t.disabled=retPolLote;}
+ document.querySelectorAll('[data-ret-lote]').forEach(b=>b.disabled=retPolLote||!n);
+}
+function selecionarRetPol(id,v){if(v)retPolSelecionados.add(id);else retPolSelecionados.delete(id);atualizarRetPolSelecao();}
+function selecionarRetPolTodos(v){document.querySelectorAll('[data-ret-aprov]').forEach(c=>{c.checked=v;selecionarRetPol(Number(c.dataset.retAprov),v);});}
+async function decidirRetPolLote(acao){
+ if(retPolLote||!contextoRetPolitica().permissoes.aprovarDesconto)return;
+ const ids=[...retPolSelecionados],linhas=retPolLinhas.filter(p=>ids.includes(Number(p.id))&&p.status==='aguardando'&&!(p.divergencia_em&&!p.resolvido_em));
+ if(!linhas.length)return;
+ const motivo=acao==='recusar'?prompt('Motivo da recusa de todos os selecionados. Será cobrado o preço de etiqueta.'):null;
+ if(acao==='recusar'&&!motivo?.trim())return;
+ if(acao==='aprovar'&&!confirm('Aprovar '+linhas.length+' retirada(s), total '+fmt.brl(linhas.reduce((s,p)=>s+Number(p.total_beneficio),0))+'? Nenhum Pix será confirmado automaticamente.'))return;
+ retPolLote=true;atualizarRetPolSelecao();let ok=0;const erros=[];
+ try{for(const p of linhas){try{const d=await api.post('/api/retiradas/politica/'+p.id+'/'+acao,{versao:Number(p.versao||0),motivo});if(d.ok){ok++;retPolSelecionados.delete(Number(p.id));}else erros.push('#'+p.id+' '+(d.erro||'Falha'));}catch(e){erros.push('#'+p.id+' Não confirmado');}}await contextoRetPolitica().atualizar();toast(ok+' concluída(s), '+erros.length+' não concluída(s).');if(erros.length)alert(erros.join('\n'));}finally{retPolLote=false;atualizarRetPolSelecao();}
 }
