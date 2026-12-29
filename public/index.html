@@ -905,7 +905,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
       <iframe class="module-frame" id="iframe-minha-conta" data-src="minha-conta.html"></iframe>
     </div>
     <div class="frame-container" id="frame-ponto">
-      <iframe class="module-frame" id="iframe-ponto" data-src="ponto.html?v=escala5x2"></iframe>
+      <iframe class="module-frame" id="iframe-ponto" data-src="ponto.html?v=init-v2"></iframe>
     </div>
     <div class="frame-container" id="frame-rh">
       <iframe class="module-frame" id="iframe-rh" src=""  data-src="rh.html?v=jornada-guiada"></iframe>
@@ -1515,7 +1515,7 @@ function showTab(tab) {
       if (origLoad) origLoad();
     };
     // Se já está carregado (src já definido), esconde imediatamente
-    if (iframe.contentDocument && iframe.contentDocument.readyState === 'complete') {
+    if (iframe.getAttribute('src') && iframe.contentDocument && iframe.contentDocument.URL !== 'about:blank' && iframe.contentDocument.readyState === 'complete') {
       clearTimeout(hideTimer);
       abrOverlay.style.display = 'none';
       iframe.dataset.loaded = '1';
@@ -1563,9 +1563,14 @@ function showTab(tab) {
           } catch(_) {}
         };
         // Se o iframe tem data-src (lazy load), seta o src agora
-        if (!iframe.src || iframe.src === location.href || iframe.src === location.href + '#') {
+        if (!iframe.getAttribute('src') || iframe.getAttribute('src') === 'about:blank' || iframe.src === location.href || iframe.src === location.href + '#') {
           const lazySrc = iframe.dataset.src;
-          if (lazySrc) iframe.src = lazySrc + '?v=' + Date.now();
+          if (lazySrc) {
+            delete iframe.dataset.loaded;
+            const destino = new URL(lazySrc, location.href);
+            destino.searchParams.set('_load', String(Date.now()));
+            iframe.src = destino.href;
+          }
         }
         // Se o iframe ainda não carregou, aguarda o load
         if (!iframe.dataset.loaded) {
