@@ -154,7 +154,9 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 @media(max-width:1100px){#aprov-ponto-lista{grid-template-columns:1fr}}
 @media(max-width:600px){.aprov-cabecalho{padding:12px}.aprov-cabecalho h2{font-size:17px}.aprov-cabecalho p{font-size:11px}.aprov-filtros{padding:10px;gap:7px}.aprov-filtros label:first-child{flex-basis:100%}.aprov-filtros label{flex:1}.aprov-filtros button{padding:8px;font-size:11px}.aprov-conteudo{padding:10px}.aprov-card{padding:12px}.aprov-card:has(.aprov-ponto-check:checked){padding:11px}.aprov-batidas{grid-template-columns:repeat(2,minmax(0,1fr))}.aprov-rodape{padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px));flex-wrap:wrap}.aprov-rodape>div{width:100%}.aprov-rodape button{flex:1;padding:11px 7px;font-size:12px}}
 </style>
-</head>
+<style>
+#aprov-ponto-lista{grid-template-columns:1fr;max-width:1250px;margin:auto;gap:12px}.aprov-card{padding:20px;border-radius:14px;box-shadow:0 2px 9px #38231b08}.aprov-card:has(.aprov-ponto-check:checked){padding:19px}.aprov-card-titulo{align-items:center}.aprov-card-titulo strong{font-size:16px}.aprov-card-titulo span{background:#f5f1ec;padding:5px 9px;border-radius:7px}.aprov-batidas{gap:10px}.aprov-batida{background:#f7f8fa;border:1px solid #e4e7eb;border-radius:10px;padding:12px;text-align:left;cursor:pointer;display:grid;gap:3px;color:var(--text);font-family:inherit}.aprov-batida:hover{border-color:#8b0000;background:#fff5f3}.aprov-batida strong{font:700 23px 'DM Mono',monospace}.aprov-batida span{font-size:11px;color:#8b0000;font-weight:700}.aprov-batida.sem-batida{border-style:dashed}.aprov-motivos{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.aprov-motivos span{background:#fff4dd;border:1px solid #f1dcb3;border-radius:7px;color:#805307;padding:5px 8px;font-size:12px;font-weight:600}.ajuste-linha{display:grid;grid-template-columns:1.3fr 1fr 1fr 90px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #eee;font-size:13px}.ajuste-linha input[type=time]{padding:9px;border:1px solid #ddd;border-radius:8px;min-width:0;font:inherit}.ajuste-linha input:disabled{opacity:.45}.ajuste-linha label{display:flex;gap:6px;align-items:center}.ajuste-linha input[type=checkbox]{accent-color:#8b0000;width:17px;height:17px}#ajuste-dialog::backdrop{background:#0007}@media(max-width:600px){.aprov-card{padding:12px}.aprov-card:has(.aprov-ponto-check:checked){padding:11px}.aprov-batida{padding:9px}.aprov-batida strong{font-size:20px}.ajuste-linha{grid-template-columns:1fr 1fr;gap:8px}.ajuste-linha input[type=time]{width:100%}}
+</style></head>
 <body>
 
 <!-- Header -->
@@ -957,7 +959,7 @@ async function abrirAprovacoesPonto(){
   atualizarSelecaoAprovacoesPonto();
   const d=await api.get('/api/ponto/aprovacoes?status=pendente');
   if(!d.ok){lista.innerHTML='<div style="padding:18px;color:#991b1b">Erro: '+aprovEsc(d.erro||'não foi possível carregar')+'</div>';return;}
-  const itens=d.data||[];
+  const itens=d.data||[];aprovItensPonto=itens;
   const filtro=document.getElementById('aprov-func'),anterior=filtro.value;
   filtro.innerHTML='<option value="">Todos os funcionários</option>'+[...new Map(itens.map(x=>[Number(x.funcionario_id),x.funcionario_nome])).entries()].map(([id,nome])=>'<option value="'+id+'">'+aprovEsc(nome)+'</option>').join('');
   if([...filtro.options].some(o=>o.value===anterior))filtro.value=anterior;
@@ -987,18 +989,13 @@ async function abrirAprovacoesPonto(){
         '<input type="checkbox" class="aprov-ponto-check" value="'+Number(x.id)+'" aria-label="Selecionar '+aprovEsc(x.funcionario_nome)+' em '+aprovEsc(String(x.data_ref).slice(0,10))+'" onchange="atualizarSelecaoAprovacoesPonto()">'+
         '<div style="flex:1;min-width:0">'+
           '<div class="aprov-card-titulo"><strong>'+aprovEsc(x.funcionario_nome)+' · '+aprovEsc(String(x.data_ref).slice(0,10).split('-').reverse().join('/'))+'</strong><span>Previsto '+aprovEsc(previstos)+' · '+(x.jornada_prevista_horas??8)+'h</span></div>'+
-          '<div class="aprov-batidas">'+
-            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Entrada</small><div style="font-weight:700">'+h(x.entrada)+'</div></div>'+
-            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Saída almoço</small><div style="font-weight:700">'+h(x.saida_intervalo)+'</div></div>'+
-            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Retorno</small><div style="font-weight:700">'+h(x.retorno_intervalo)+'</div></div>'+
-            '<div style="background:#f8fafc;border-radius:7px;padding:6px"><small>Saída</small><div style="font-weight:700">'+h(x.saida)+'</div></div>'+
-          '</div>'+
-          '<div style="font-size:12px;margin-top:8px"><b>Por que está pendente:</b> '+(motivos.join(' · ')||'Conferência de jornada')+'</div>'+
+          '<div class="aprov-batidas">'+ajusteCamposPonto.map(([k,l])=>'<button type="button" class="aprov-batida '+(!x[k]?'sem-batida':'')+'" onclick="abrirAjusteAprovacaoPonto('+Number(x.id)+',&quot;'+k+'&quot;)" title="Ajustar '+l+'"><small>'+l+'</small><strong>'+h(x[k])+'</strong><span>Editar</span></button>').join('')+'</div>'+
+          '<div class="aprov-motivos">'+(motivos.length?motivos.map(m=>'<span>'+aprovEsc(m)+'</span>').join(''):'<span>Conferência de jornada</span>')+'</div>'+
           (!extra||x.entrada_manual||x.saida_manual?'<div style="font-size:11px;color:var(--muted);margin-top:5px">'+[!extra?(x.saida?'Sem hora extra apurada.':'Jornada em andamento. A hora extra é apurada na saída.'):'',x.entrada_manual||x.saida_manual?'Registro manual/ajustado.':''].filter(Boolean).join(' ')+'</div>':'')+
           (justificativas?'<div style="font-size:11px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px;padding:7px 9px;margin-top:7px">'+justificativas+'</div>':'<div style="font-size:11px;color:#991b1b;margin-top:7px">⚠️ Sem justificativa informada pelo funcionário.</div>')+
           '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
-            '<button onclick="recusarOcorrenciaPonto('+x.id+')" style="border:1px solid #fca5a5;background:#fff;color:#991b1b;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:11px">Recusar ocorrência sem alterar batidas</button>'+
-            '<button onclick="abrirAjusteAprovacaoPonto('+x.id+')" style="border:1px solid #d1d5db;background:#fff;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:11px">✏️ Ajustar ponto</button>'+
+            '<button onclick="recusarOcorrenciaPonto('+x.id+')" style="border:1px solid #fca5a5;background:#fff;color:#991b1b;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:11px">Recusar ocorrência</button>'+
+            '<button onclick="abrirAjusteAprovacaoPonto('+x.id+')" style="border:1px solid #d1d5db;background:#fff;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:11px">Ajustar batidas</button>'+
             '<button onclick="marcarTrocaFolga('+x.id+')" style="border:1px solid #93c5fd;background:#eff6ff;color:#1e40af;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:11px">🔄 Troca de folga</button>'+
           '</div>'+
         '</div>'+
@@ -1006,29 +1003,31 @@ async function abrirAprovacoesPonto(){
   }).join(''):'<div style="padding:24px;text-align:center;color:var(--muted)">✅ Nenhuma aprovação pendente.</div>';
   filtrarAprovacoesPonto();
 }
-async function abrirAjusteAprovacaoPonto(id){
-  const d=await api.get('/api/ponto/aprovacoes?status=pendente');
-  const x=(d.data||[]).find(r=>Number(r.id)===Number(id));
-  if(!x){showToast('❌ Lançamento não encontrado');return;}
+const ajusteCamposPonto=[['entrada','Entrada'],['saida_intervalo','Saída almoço'],['retorno_intervalo','Retorno almoço'],['saida','Saída']];
+let ajusteAtualPonto=null,aprovItensPonto=[];
+function abrirAjusteAprovacaoPonto(id,campo){
+  const x=aprovItensPonto.find(r=>Number(r.id)===Number(id));
+  if(!x){showToast('Lançamento não encontrado. Atualize a lista.');return;}
+  ajusteAtualPonto=x;
   const h=t=>t?new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}):'';
-  const dt=String(x.data_ref).slice(0,10);
-  const entrada=window.prompt('Entrada (HH:MM):',h(x.entrada));
-  if(entrada===null)return;
-  const saidaInt=window.prompt('Saída para almoço (HH:MM, deixe vazio se não houve):',h(x.saida_intervalo));
-  if(saidaInt===null)return;
-  const retorno=window.prompt('Retorno do almoço (HH:MM, deixe vazio se não houve):',h(x.retorno_intervalo));
-  if(retorno===null)return;
-  const saida=window.prompt('Saída (HH:MM):',h(x.saida));
-  if(saida===null)return;
-  const justificativa=window.prompt('Justificativa do ajuste:',x.justificativa||'')||'';
-  const ts=t=>t&&t.trim()?dt+'T'+t.trim()+':00':null;
-  const r=await api.put('/api/ponto/registros/'+id,{
-    entrada:ts(entrada),saida_intervalo:ts(saidaInt),retorno_intervalo:ts(retorno),saida:ts(saida),
-    justificativa,status:'ajustado'
-  });
-  if(!r.ok){showToast('❌ '+r.erro);return;}
-  showToast('✅ Ponto ajustado e reenviado para conferência.');
-  await abrirAprovacoesPonto(); await atualizarBadgeAprovacoesPonto();
+  document.getElementById('ajuste-identificacao').textContent=x.funcionario_nome+' · '+String(x.data_ref).slice(0,10).split('-').reverse().join('/');
+  document.getElementById('ajuste-campos').innerHTML=ajusteCamposPonto.map(([k,l])=>'<div class="ajuste-linha"><label><input type="checkbox" data-ajuste="'+k+'" '+(campo===k?'checked':'')+' onchange="atualizarAjustePonto()"> '+l+'</label><span>Atual: <b>'+aprovEsc(h(x[k])||'Sem batida')+'</b></span><input type="time" data-hora="'+k+'" value="'+aprovEsc(h(x[k]))+'" oninput="atualizarAjustePonto()"><label class="ajuste-remover"><input type="checkbox" data-remover="'+k+'" onchange="atualizarAjustePonto()"> Remover</label></div>').join('');
+  document.getElementById('ajuste-motivo').value='';document.getElementById('ajuste-erro').textContent='';
+  atualizarAjustePonto();document.getElementById('ajuste-dialog').showModal();
+}
+function atualizarAjustePonto(){
+  const d=document.getElementById('ajuste-dialog');
+  for(const [k] of ajusteCamposPonto){const chk=d.querySelector('[data-ajuste="'+k+'"]'),rem=d.querySelector('[data-remover="'+k+'"]'),hora=d.querySelector('[data-hora="'+k+'"]');rem.disabled=!chk.checked;hora.disabled=!chk.checked||rem.checked;}
+}
+async function salvarAjustePonto(e){
+  e.preventDefault();const d=document.getElementById('ajuste-dialog'),x=ajusteAtualPonto,erro=document.getElementById('ajuste-erro'),btn=document.getElementById('ajuste-salvar');
+  if(!x||btn.disabled)return;
+  const alteracoes={},originais={};
+  for(const [k] of ajusteCamposPonto){if(!d.querySelector('[data-ajuste="'+k+'"]').checked)continue;const remover=d.querySelector('[data-remover="'+k+'"]').checked,v=d.querySelector('[data-hora="'+k+'"]').value;if(!remover&&!v){erro.textContent='Informe o horário ou marque Remover.';return;}alteracoes[k]=remover?null:v;originais[k]=x[k]||null;}
+  const justificativa=document.getElementById('ajuste-motivo').value.trim();
+  if(!Object.keys(alteracoes).length||!justificativa){erro.textContent='Selecione ao menos uma batida e informe o motivo.';return;}
+  btn.disabled=true;erro.textContent='';
+  try{const r=await api.patch('/api/ponto/registros/'+x.id+'/batidas',{alteracoes,originais,justificativa});if(!r.ok)throw Error(r.erro);d.close();showToast('Ponto ajustado.');await abrirAprovacoesPonto();await atualizarBadgeAprovacoesPonto();}catch(e){erro.textContent=e.message;}finally{btn.disabled=false;}
 }
 function recusarOcorrenciaPonto(id){document.querySelectorAll('.aprov-ponto-check').forEach(x=>x.checked=Number(x.value)===Number(id));atualizarSelecaoAprovacoesPonto();return decidirAprovacoesPonto('rejeitado');}
 function fecharAprovacoesPonto(){document.getElementById('m-aprov-ponto').classList.remove('open');}
@@ -1199,7 +1198,8 @@ h3{color:#444;margin:12px 0 6px;font-size:13px}
     <h2>⏱️ Relatório de Ponto — Bom Beef Valinhos</h2>
     <p style="font-size:11px;color:#666;margin-bottom:14px">Mês: ${mesLabel} · Impresso em ${new Date().toLocaleString('pt-BR')}</p>
     ${corpo}
-    </body></html>`);
+    <dialog id="ajuste-dialog" style="border:0;border-radius:16px;width:min(680px,96vw);max-height:90vh;margin:auto;padding:20px;color:var(--text);box-shadow:0 20px 80px #0004"><form onsubmit="salvarAjustePonto(event)"><h2 style="font-size:20px">Ajustar batidas</h2><p id="ajuste-identificacao" style="font-weight:700;margin:8px 0"></p><p style="font-size:13px;color:var(--muted);margin-bottom:14px">Marque somente os horários que deseja alterar. Os demais serão preservados exatamente como registrados.</p><div id="ajuste-campos"></div><label style="display:block;font-weight:700;margin:14px 0 6px">Justificativa do ajuste<textarea id="ajuste-motivo" required rows="3" maxlength="1000" style="display:block;width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font:inherit;margin-top:6px"></textarea></label><p id="ajuste-erro" role="alert" style="color:#991b1b;font-size:13px"></p><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button type="button" class="btn-cancelar" onclick="document.getElementById('ajuste-dialog').close()">Cancelar</button><button id="ajuste-salvar" class="btn-confirmar" type="submit">Salvar alterações</button></div></form></dialog>
+</body></html>`);
   win.document.close();
   win.onload = () => win.print();
 } 
