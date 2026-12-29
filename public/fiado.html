@@ -671,7 +671,7 @@ window.onBBReady = async () => {
 };
 
 let _podeCorrigirPagamento=false;
-function botaoCorrigirPagamento(id){return _podeCorrigirPagamento?`<button type="button" class="btn btn-gray btn-sm" style="margin:5px 0" onclick="BBFiadoCorrecao.abrir(${Number(id)})">Corrigir pagamento</button>`:'';}
+function botaoCorrigirPagamento(id){if(_pagamentos.find(p=>Number(p.id)===Number(id))?.requisicao?.tipo==='quitacao_negociada')return '<small>Quitação negociada</small>';return _podeCorrigirPagamento?`<button type="button" class="btn btn-gray btn-sm" style="margin:5px 0" onclick="BBFiadoCorrecao.abrir(${Number(id)})">Corrigir pagamento</button>`:'';}
 async function atualizarAposCorrecaoPagamento(clienteId){
   await carregarTudo();
   if(document.getElementById('m-detalhe').classList.contains('open'))await abrirDetalhe(Number(clienteId));
@@ -1589,7 +1589,7 @@ function renderExtrato(clienteId) {
             ${detalheAbatimento}
           </td>
           <td colspan="2" style="padding:8px 12px;font-size:11px;color:var(--muted);vertical-align:top">${FORMA[p.forma_pagamento]||p.forma_pagamento}<br>${botaoCorrigirPagamento(p.id)}</td>
-          <td style="padding:8px 12px;font-size:11px;color:var(--muted);vertical-align:top">${p.observacoes||''}<br>Recebido: ${fmt.brl(Number(p.valor_pago||0))}<br>Crédito gerado: ${fmt.brl(Number(p.credito_gerado||0))}<br>Crédito usado: ${fmt.brl(Number(p.credito_utilizado||0))}</td>
+          <td style="padding:8px 12px;font-size:11px;color:var(--muted);vertical-align:top">${p.observacoes||''}<br>Recebido: ${fmt.brl(Number(p.valor_pago||0))}<br>${p.requisicao?.tipo==='quitacao_negociada'?'Desconto negociado: '+fmt.brl(Number(p.requisicao.desconto||0)/100)+'<br>':''}Crédito gerado: ${fmt.brl(Number(p.credito_gerado||0))}<br>Crédito usado: ${fmt.brl(Number(p.credito_utilizado||0))}</td>
           <td style="padding:8px 12px;text-align:right;font-size:13px;font-weight:700;font-family:'DM Mono',monospace;color:var(--green);vertical-align:top">
             -${fmt.brl(Number(p.valor_pago||0)+Number(p.credito_utilizado||0))}
           </td>
@@ -2416,7 +2416,7 @@ async function salvarEdicaoVenda() {
 <div id="neg-compras"></div><div id="neg-totais" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:14px 0"></div>
 <label>Valor para cobrar (R$) <input id="neg-valor" type="number" min="0" step=".01" oninput="negManual=true;atualizarDescontoNegFiado()" style="width:130px"></label>
 <div id="neg-desconto-real" aria-live="polite" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-top:12px"></div><p id="neg-msg" role="status" style="font-size:12px;color:#8b0000;margin:8px 0"></p>
-<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-gray" onclick="document.getElementById('neg-fiado').close()">Fechar</button><button class="btn btn-green" onclick="copiarNegFiado()">Copiar cobrança para WhatsApp</button></div></div></dialog>
+<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-gray" onclick="document.getElementById('neg-fiado').close()">Fechar</button><button class="btn btn-green" onclick="copiarNegFiado()">Copiar cobrança para WhatsApp</button><button class="btn btn-green" id="neg-quitar-btn" onclick="abrirQuitacaoNeg()">Registrar recebimento e quitar</button></div></div></dialog>
 <style>#neg-fiado::backdrop{background:#0008}#neg-fiado input[type=checkbox]{accent-color:#8b0000}#neg-fiado input[type=number]{padding:7px;border:1px solid #ddd;border-radius:6px}#neg-compras details{border:1px solid #e5dfd9;border-radius:9px;padding:10px;margin:8px 0}#neg-compras summary{font-weight:700;cursor:pointer}#neg-compras table{width:100%;font-size:12px;border-collapse:collapse}#neg-compras td,#neg-compras th{padding:6px;border-bottom:1px solid #eee;text-align:left}#neg-totais button{border:1px solid #e4ddd7;border-radius:9px;background:#faf7f4;padding:12px;text-align:left;cursor:pointer;color:#333}#neg-totais strong{display:block;font-size:20px;color:#8b0000}</style>
 <script>
 let negCompras=[],negManual=false,negSeq=0,negNome='';
@@ -2462,5 +2462,21 @@ async function copiarNegFiado(){
  try{await navigator.clipboard.writeText(msg);negEl('neg-msg').textContent='Cobrança copiada. Nenhuma alteração foi feita no saldo.';}catch(e){negEl('neg-msg').textContent='Não foi possível copiar automaticamente.';}
 }
 </script>
-</body>
+<dialog id="neg-quitar-dialog" style="border:0;border-radius:14px;padding:20px;width:min(480px,94vw);margin:auto;box-shadow:0 20px 70px #0005"><form onsubmit="confirmarQuitacaoNeg(event)"><h2>Confirmar quitação negociada</h2><p id="neg-quitar-resumo" style="white-space:pre-line;margin:12px 0"></p><p style="font-size:12px;color:#666">Confirme somente após receber o valor. A diferença será registrada como desconto, não como dinheiro recebido.</p><label>Data do recebimento<input id="neg-quitar-data" type="date" required style="display:block;width:100%;margin:6px 0"></label><label>Forma de pagamento<select id="neg-quitar-forma" required style="display:block;width:100%;margin:6px 0"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option><option value="credito">Crédito</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></label><label>Justificativa<textarea id="neg-quitar-motivo" required minlength="3" maxlength="1000" rows="3" style="display:block;width:100%;margin:6px 0"></textarea></label><p id="neg-quitar-erro" role="alert" style="color:#8b0000"></p><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" class="btn btn-gray" onclick="document.getElementById('neg-quitar-dialog').close()">Cancelar</button><button type="submit" id="neg-quitar-confirmar" class="btn btn-green">Confirmar recebimento</button></div></form></dialog><script>
+let negQuitacao=null,negQuitacaoPendente=null;
+function abrirQuitacaoNeg(){
+ const vs=negSelecionadas(),inp=negEl('neg-valor'),valor=negCent(inp.value),saldo=vs.reduce((s,v)=>s+negCent(v.saldo_restante),0);
+ if(!vs.length||!inp.value||!inp.validity.valid||!Number.isSafeInteger(valor)||valor<=0||valor>saldo){negEl('neg-msg').textContent='Informe um valor recebido positivo, até o saldo selecionado.';return;}
+ negQuitacao={cliente:Number(window._extratoClienteId),compras:vs.map(v=>({id:Number(v.id),saldo:Number(v.saldo_restante)})),valor_pago:valor/100};
+ negEl('neg-quitar-resumo').textContent=vs.length+' compra(s)\nSaldo original: '+fmt.brl(saldo/100)+'\nRecebido: '+fmt.brl(valor/100)+'\nDesconto: '+fmt.brl((saldo-valor)/100)+'\nSaldo das compras após quitação: R$ 0,00';
+ negEl('neg-quitar-data').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());negEl('neg-quitar-motivo').value='';negEl('neg-quitar-erro').textContent='';negEl('neg-quitar-dialog').showModal();
+}
+async function confirmarQuitacaoNeg(e){
+ e.preventDefault();const btn=negEl('neg-quitar-confirmar'),erro=negEl('neg-quitar-erro');if(btn.disabled||!negQuitacao)return;
+ const b={...negQuitacao,data_pagamento:negEl('neg-quitar-data').value,forma_pagamento:negEl('neg-quitar-forma').value,motivo:negEl('neg-quitar-motivo').value.trim()};
+ const chave=JSON.stringify(b);if(negQuitacaoPendente&&negQuitacaoPendente.chave!==chave){erro.textContent='Existe uma tentativa anterior não confirmada. Atualize o extrato para conferir antes de repetir.';return;}
+ if(!negQuitacaoPendente)negQuitacaoPendente={chave,id:crypto.randomUUID()};btn.disabled=true;
+ try{const r=await api.post('/api/fiado/negociacao/'+b.cliente+'/quitar',{...b,idempotencia:negQuitacaoPendente.id});if(!r.ok){erro.textContent=r.erro||'Não confirmado. Confira o extrato.';return;}negQuitacaoPendente=null;negEl('neg-quitar-dialog').close();negEl('neg-fiado').close();await carregarTudo();await verExtratoCli(b.cliente);toast('Quitação negociada registrada.');}catch(e){erro.textContent='Não foi possível confirmar. Confira o extrato antes de repetir.';}finally{btn.disabled=false;}
+}
+</script><style>#neg-quitar-dialog::backdrop{background:#0008}</style></body>
 </html>
