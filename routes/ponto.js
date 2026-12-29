@@ -781,6 +781,50 @@ module.exports = function(pool) {
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });
 
+  // Edição seletiva: somente as batidas explicitamente escolhidas são modificadas.
+  r.patch('/registros/:id/batidas', async (req,res)=>{
+    if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Acesso restrito ao administrador'});
+    const id=Number(req.params.id), loja=req.user.lojaId;
+    const campos=['entrada','saida_intervalo','retorno_intervalo','saida'];
+    const b=req.body||{}, alteracoes=b.alteracoes, originais=b.originais;
+    const motivo=String(b.justificativa||'').trim().slice(0,1000);
+    if(!Number.isSafeInteger(id)||id<=0||!alteracoes||typeof alteracoes!=='object'||Array.isArray(alteracoes)||!originais||!motivo)
+      return res.status(400).json({ok:false,erro:'Selecione as batidas e informe a justificativa.'});
+    const chaves=Object.keys(alteracoes);
+    if(!chaves.length||chaves.some(k=>!campos.includes(k)||!Object.hasOwn(originais,k)))return res.status(400).json({ok:false,erro:'Batidas inválidas.'});
+    try{
+      const {rows:[p]}=await pool.query('SELECT *,data_ref::text AS dia FROM ponto_registros WHERE id=$1 AND loja_id=$2',[id,loja]);
+      if(!p)return res.status(404).json({ok:false,erro:'Registro não encontrado.'});
+      const novo={};
+      for(const k of chaves){
+        if((p[k]?new Date(p[k]).toISOString():null)!==(originais[k]?new Date(originais[k]).toISOString():null))
+          return res.status(409).json({ok:false,erro:'Uma batida mudou desde a consulta. Abra o ajuste novamente.'});
+        const v=alteracoes[k];
+        if(v!==null&&(typeof v!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v)))return res.status(400).json({ok:false,erro:'Horário inválido.'});
+        novo[k]=v===null?null:timestampSaoPaulo(p.dia+'T'+v+':00');
+      }
+      const efetivo={...p,...novo};
+      const ordem=campos.filter(k=>efetivo[k]);
+      if(ordem.some((k,i)=>i>0&&new Date(efetivo[k])<new Date(efetivo[ordem[i-1]])))return res.status(400).json({ok:false,erro:'A sequência das batidas está incoerente. Confira os horários.'});
+      const vals=[id,loja],sets=[],cond=[];
+      for(const k of chaves){
+        vals.push(novo[k]);sets.push(k+'=$'+vals.length);
+        vals.push(p[k]);cond.push(k+' IS NOT DISTINCT FROM $'+vals.length+'::timestamptz');
+      }
+      if(chaves.includes('entrada'))sets.push('entrada_manual=true');
+      if(chaves.includes('saida'))sets.push('saida_manual=true');
+      // Preserva justificativa original do funcionário e registra motivo administrativo na auditoria.
+      const {rows:[atual]}=await pool.query("UPDATE ponto_registros SET "+sets.join(',')+",status='ajustado',atualizado_em=NOW() WHERE id=$1 AND loja_id=$2 AND "+cond.join(' AND ')+" RETURNING *",vals);
+      if(!atual)return res.status(409).json({ok:false,erro:'Registro alterado durante a consulta. Tente novamente.'});
+      for(const k of chaves){
+        await pool.query(`INSERT INTO ponto_auditoria(ponto_id,funcionario_id,tipo,horario_batida,usuario_login,usuario_nome,usuario_perfil,manual,obs,loja_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,true,$8,$9)`,[id,p.funcionario_id,k,novo[k]||new Date(),req.user.email,req.user.nome,req.user.perfil,JSON.stringify({acao:'ajuste seletivo',anterior:p[k],novo:novo[k],motivo}),loja]);
+      }
+      const apurado=await atualizarApuracaoPonto(id);
+      res.json({ok:true,data:apurado||atual});
+    }catch(e){console.error('[ponto/ajuste-seletivo]',e.message);res.status(500).json({ok:false,erro:'Não foi possível concluir o ajuste. Confira o registro antes de repetir.'});}
+  });
+
   // ── Criar registro manual (falta justificada, folga etc.) ─────────────────
   r.post('/registros', async (req, res) => {
     if (req.user?.perfil !== 'admin') return res.status(403).json({ ok:false, erro:'Acesso restrito ao administrador' });
