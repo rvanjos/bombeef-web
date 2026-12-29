@@ -184,7 +184,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);dis
 
   <!-- Seletor de funcionário -->
   <div class="func-select" id="func-select">
-    <h3>Registrar ponto</h3><p style="color:var(--muted);margin-bottom:8px"><span id="func-instrucao" role="status">Identificando seu acesso…</span></p>
+    <h3>Registrar ponto</h3><p style="color:var(--muted);margin-bottom:8px"><span id="func-instrucao" role="status">Identificando seu acesso…</span></p><button type="button" id="ponto-retry" onclick="iniciarPonto()" style="padding:8px 12px;border:1px solid #ddd;border-radius:8px;background:#fff;color:#8B0000;font-weight:700;margin-bottom:8px">Tentar carregar ponto</button>
     <div class="func-grid" id="func-grid"></div>
   </div>
 
@@ -423,7 +423,14 @@ setInterval(tick, 500); tick();
 </style>
 <script>
 let versaoSessaoPonto=0;
-window.onBBReady = async () => {
+let pontoIniciando=false,pontoPronto=false;
+async function iniciarPonto(){
+  if(pontoIniciando)return;
+  if(!window.BB?.api?.token()){try{window.parent.postMessage({type:"bb_request_auth"},location.origin);}catch(_){}return;}
+  pontoIniciando=true;pontoPronto=false;
+  try{await iniciarPontoSessao();}finally{pontoIniciando=false;}
+}
+async function iniciarPontoSessao(){
   const versao=++versaoSessaoPonto;
   _user=null; _funcs=[]; _logs=[]; trocar(); renderGrid();
   const instrucao=document.getElementById('func-instrucao');
@@ -452,12 +459,18 @@ window.onBBReady = async () => {
     instrucao.textContent=d.aviso||(_funcs.length?'Selecione seu nome para continuar.':'Ponto indisponível para esta conta. Procure o administrador.');
     if(admin)renderGrid();
     else if(_funcs.length===1)await selecionar(_funcs[0].id);
+    pontoPronto=admin||!!_func&&!!_ponto;
+    document.getElementById('ponto-retry').hidden=pontoPronto;
   } catch(_) {
     if(versao!==versaoSessaoPonto)return;
     _funcs=[]; trocar(); renderGrid();
-    instrucao.textContent='Não foi possível consultar seu ponto. Atualize a página ou entre novamente.';
+    instrucao.textContent='Não foi possível consultar seu ponto. Toque em Tentar carregar ponto.';
+    document.getElementById('ponto-retry').hidden=false;
   }
-};
+}
+window.onBBReady=()=>{if(document.readyState==='loading')return;iniciarPonto();};
+window.addEventListener('DOMContentLoaded',()=>iniciarPonto(),{once:true});
+window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==window.parent)return;if(e.data?.type==='bb_token'&&!pontoPronto)iniciarPonto();});
 
 // ── Grid de funcionários ──────────────────────────────────────────────────────
 function renderGrid() {
@@ -493,27 +506,28 @@ function trocar() {
 }
 
 // ── Carregar ponto do dia ─────────────────────────────────────────────────────
-async function carregarPontoHoje() {
+async function carregarPontoHoje(tentouInit=false) {
   if (!_func) return;
   const idAtual=_func.id, versao=versaoSessaoPonto;
   const [dp, dl, jornadaHoje] = await Promise.all([
     api.get(`/api/ponto/hoje/${_func.id}`),
-    api.get(`/api/ponto/auditoria?funcionario_id=${_func.id}&data_ini=${dataHojePonto()}&data_fim=${dataHojePonto()}&limite=20`),
-    api.get(`/api/ponto/jornada-dia-hoje/${idAtual}`)
+    api.get(`/api/ponto/auditoria?funcionario_id=${_func.id}&data_ini=${dataHojePonto()}&data_fim=${dataHojePonto()}&limite=20`).catch(()=>({ok:false})),
+    api.get(`/api/ponto/jornada-dia-hoje/${idAtual}`).catch(()=>({ok:false}))
   ]);
   if(versao!==versaoSessaoPonto||_func?.id!==idAtual)return;
 
   // Se tabela não existe, cria automaticamente e tenta de novo
-  if (!dp.ok && dp.erro?.includes('ponto_registros')) {
+  if (!tentouInit && !dp.ok && dp.erro?.includes('ponto_registros')) {
     showToast('⚙️ Inicializando banco de dados...');
     await api.post('/api/ponto/init', {});
     await new Promise(r => setTimeout(r, 800));
-    return carregarPontoHoje();
+    return carregarPontoHoje(true);
   }
 
   if(!dp.ok){
-    _funcs=[]; trocar(); renderGrid();
-    document.getElementById('func-instrucao').textContent='Não foi possível abrir este cartão de ponto. Atualize a página ou procure o administrador.';
+    trocar(); renderGrid();pontoPronto=false;
+    document.getElementById('ponto-retry').hidden=false;
+    document.getElementById('func-instrucao').textContent='Não foi possível abrir este cartão de ponto. Tente carregar novamente.';
     return;
   }
   _ponto = dp.data;
