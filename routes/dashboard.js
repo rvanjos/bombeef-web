@@ -32,8 +32,8 @@ module.exports = function (pool) {
             WHEN data_validade <= CURRENT_DATE + (COALESCE(dias_alerta,7) || ' days')::INTERVAL THEN 'alerta'
             ELSE 'ok'
           END
-        WHERE status NOT IN ('descartado','vendido') AND data_validade IS NOT NULL
-      `).catch(() => {}); // silencia erro se tabela não existir ainda
+        WHERE loja_id=$1 AND status NOT IN ('descartado','vendido') AND data_validade IS NOT NULL
+      `,[req.user.lojaId]).catch(() => {}); // silencia erro se tabela não existir ainda
 
       // Cada query isolada — se uma falhar, retorna zero sem quebrar o dashboard
       const safeQuery = async (sql, params=[]) => {
@@ -49,8 +49,8 @@ module.exports = function (pool) {
             COALESCE(COUNT(*) FILTER (WHERE status='vencido' OR (status='avencer' AND vencimento<CURRENT_DATE)),0)       AS vencidos,
             COALESCE(SUM(valor) FILTER (WHERE status='avencer' AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE+7),0) AS valor_vence_7d,
             COALESCE(SUM(valor) FILTER (WHERE status!='pago' AND status!='cancelado'),0) AS total_aberto
-          FROM boletos WHERE status!='cancelado'
-        `),
+          FROM boletos WHERE loja_id=$1 AND status!='cancelado'
+        `,[req.user.lojaId]),
         // M4: Validade
         safeQuery(`
           SELECT
@@ -59,13 +59,13 @@ module.exports = function (pool) {
             COALESCE(COUNT(*) FILTER (WHERE data_validade BETWEEN CURRENT_DATE+4 AND CURRENT_DATE+7),0) AS alerta,
             COALESCE(COUNT(*) FILTER (WHERE data_validade > CURRENT_DATE+7),0) AS ok
           FROM validade_items
-          WHERE status NOT IN ('descartado','vendido') AND data_validade IS NOT NULL
-        `),
+          WHERE loja_id=$1 AND status NOT IN ('descartado','vendido') AND data_validade IS NOT NULL
+        `,[req.user.lojaId]),
         // M4: Perdas — usa coluna mes se existir, senão TO_CHAR
         safeQuery(`
           SELECT COALESCE(SUM(valor_perda),0) AS total FROM perdas
-          WHERE COALESCE(mes, TO_CHAR(dt_perda,'MM/YYYY')) = $1
-        `, [mes]),
+          WHERE COALESCE(mes, TO_CHAR(dt_perda,'MM/YYYY')) = $1 AND loja_id=$2
+        `, [mes,req.user.lojaId]),
         // M5: Retiradas
         acessoRetiradas(req.user,'retiradas_visualizar_equipe') ? safeQuery(
           `SELECT COALESCE(SUM(valor_total),0) AS total FROM retiradas WHERE mes=$1 AND loja_id=$2`, [mes,req.user.lojaId]
@@ -73,28 +73,28 @@ module.exports = function (pool) {
         // M2: DRE — lê resultado calculado e salvo (res_final) + transactions para fallback
         safeQuery(
           `SELECT dados_json, res_receitas, res_despesas, res_cmv, res_lucro_bruto, res_lucro_op, res_final
-           FROM dre_sessoes WHERE mes_ref=$1 ORDER BY atualizado_em DESC LIMIT 1`, [mes]
+           FROM dre_sessoes WHERE mes_ref=$1 AND loja_id=$2 ORDER BY atualizado_em DESC LIMIT 1`, [mes,req.user.lojaId]
         ),
         // M6: Meta
-        safeQuery(`SELECT * FROM metas WHERE mes=$1 LIMIT 1`, [mes]),
+        safeQuery(`SELECT * FROM metas WHERE mes=$1 AND loja_id=$2 LIMIT 1`, [mes,req.user.lojaId]),
         // M7: Faturamento real (módulo Faturamento — fonte da verdade)
         safeQuery(`
           SELECT COALESCE(SUM(fat_bruto),0) AS total
           FROM faturamento_periodos
-          WHERE TO_CHAR(data_inicio,'MM/YYYY') = $1 AND tipo_periodo = 'dia'
-        `, [mes]),
+          WHERE TO_CHAR(data_inicio,'MM/YYYY') = $1 AND tipo_periodo = 'dia' AND loja_id=$2
+        `, [mes,req.user.lojaId]),
         // Ponto: contagem persistida para o dashboard. Não depende da rotina
         // de recalcular registros, evitando esconder pendências reais.
         req.user?.perfil === 'admin'
           ? safeQuery(`
               SELECT COUNT(*)::int AS total
               FROM ponto_registros
-              WHERE aprovacao_status='pendente'
+              WHERE loja_id=$1 AND (aprovacao_status='pendente'
                  OR (
                    (COALESCE(extra_minutos,0)>0 OR COALESCE(intervalo_suprimido_min,0)>0)
                    AND COALESCE(aprovacao_status,'nao_aplicavel') NOT IN ('aprovado','rejeitado')
-                 )
-            `)
+                 ))
+            `,[req.user.lojaId])
           : Promise.resolve({ total: 0 }),
       ]);
 
@@ -204,52 +204,52 @@ module.exports = function (pool) {
                    COALESCE(SUM(total_pessoas),0) AS pessoas,
                    COALESCE(ROUND(AVG(NULLIF(ticket_medio,0)),2),0) AS ticket
             FROM faturamento_periodos
-            WHERE TO_CHAR(data_inicio,'MM/YYYY')=$1 AND tipo_periodo='dia'`, [mes]),
+            WHERE TO_CHAR(data_inicio,'MM/YYYY')=$1 AND tipo_periodo='dia' AND loja_id=$2`, [mes,req.user.lojaId]),
         // Faturamento mês anterior
         r1(`SELECT COALESCE(SUM(fat_bruto),0) AS fat FROM faturamento_periodos
-            WHERE TO_CHAR(data_inicio,'MM/YYYY')=$1 AND tipo_periodo='dia'`, [mesAnt]),
+            WHERE TO_CHAR(data_inicio,'MM/YYYY')=$1 AND tipo_periodo='dia' AND loja_id=$2`, [mesAnt,req.user.lojaId]),
         // Faturamento hoje
         r1(`SELECT COALESCE(SUM(fat_bruto),0) AS fat, COALESCE(SUM(total_pessoas),0) AS pessoas
-            FROM faturamento_periodos WHERE data_inicio=CURRENT_DATE AND tipo_periodo='dia'`),
+            FROM faturamento_periodos WHERE data_inicio=CURRENT_DATE AND tipo_periodo='dia' AND loja_id=$1`,[req.user.lojaId]),
         // Dias do mês selecionado (para gráfico)
         safe(`SELECT data_inicio::text AS data, fat_bruto AS fat
               FROM faturamento_periodos
-              WHERE TO_CHAR(data_inicio,'MM/YYYY')=$1 AND tipo_periodo='dia'
-              ORDER BY data_inicio ASC`, [mes]),
+              WHERE TO_CHAR(data_inicio,'MM/YYYY')=$1 AND tipo_periodo='dia' AND loja_id=$2
+              ORDER BY data_inicio ASC`, [mes,req.user.lojaId]),
         // Meta do mês
-        r1(`SELECT faturamento_meta, meta_perda_pct, meta_retiradas FROM metas WHERE mes=$1`, [mes]),
+        r1(`SELECT faturamento_meta, meta_perda_pct, meta_retiradas FROM metas WHERE mes=$1 AND loja_id=$2`, [mes,req.user.lojaId]),
         // DRE resultado salvo
         r1(`SELECT res_receitas, res_despesas, res_final FROM dre_sessoes
-            WHERE mes_ref=$1 ORDER BY atualizado_em DESC LIMIT 1`, [mes]),
+            WHERE mes_ref=$1 AND loja_id=$2 ORDER BY atualizado_em DESC LIMIT 1`, [mes,req.user.lojaId]),
         // Boletos
         r1(`SELECT
               COALESCE(COUNT(*) FILTER (WHERE status='vencido' OR (status='avencer' AND vencimento<CURRENT_DATE)),0) AS vencidos,
               COALESCE(COUNT(*) FILTER (WHERE status='avencer' AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE+7),0) AS vence_7d,
               COALESCE(SUM(ABS(valor)) FILTER (WHERE status IN ('avencer','vencido')),0) AS total_aberto,
               COALESCE(SUM(ABS(valor)) FILTER (WHERE status='vencido' OR (status='avencer' AND vencimento<CURRENT_DATE)),0) AS total_vencido
-            FROM boletos WHERE status!='cancelado'`),
+            FROM boletos WHERE loja_id=$1 AND status!='cancelado'`,[req.user.lojaId]),
         // Perdas mês atual
         r1(`SELECT COALESCE(SUM(valor_perda),0) AS total, COUNT(*) AS qtd
-            FROM perdas WHERE COALESCE(mes,TO_CHAR(dt_perda,'MM/YYYY'))=$1`, [mes]),
+            FROM perdas WHERE COALESCE(mes,TO_CHAR(dt_perda,'MM/YYYY'))=$1 AND loja_id=$2`, [mes,req.user.lojaId]),
         // Perdas mês anterior
         r1(`SELECT COALESCE(SUM(valor_perda),0) AS total
-            FROM perdas WHERE COALESCE(mes,TO_CHAR(dt_perda,'MM/YYYY'))=$1`, [mesAnt]),
+            FROM perdas WHERE COALESCE(mes,TO_CHAR(dt_perda,'MM/YYYY'))=$1 AND loja_id=$2`, [mesAnt,req.user.lojaId]),
         // Validade em risco
         r1(`SELECT
               COUNT(*) FILTER (WHERE data_validade<CURRENT_DATE AND status NOT IN ('descartado','vendido')) AS vencidos,
               COUNT(*) FILTER (WHERE data_validade BETWEEN CURRENT_DATE AND CURRENT_DATE+7 AND status NOT IN ('descartado','vendido')) AS alerta_7d,
               COALESCE(SUM(CASE WHEN data_validade<=CURRENT_DATE+7 AND status NOT IN ('descartado','vendido')
                 THEN COALESCE(peso_total_kg,0)*COALESCE(preco_custo,0) ELSE 0 END),0) AS valor_risco
-            FROM validade_items`),
+            FROM validade_items WHERE loja_id=$1`,[req.user.lojaId]),
         // Top 5 produtos com mais saída no mês (VENDA_ANALYTICS)
         safe(`SELECT produto_codigo AS codigo, observacao AS nome,
                      SUM(ABS(quantidade)) AS total_qtd
               FROM movimentos_estoque
               WHERE tipo_movimento='VENDA_ANALYTICS'
                 AND TO_CHAR(data_movimento,'MM/YYYY')=$1
-                AND produto_codigo IS NOT NULL
+                AND produto_codigo IS NOT NULL AND loja_id=$2
               GROUP BY produto_codigo, observacao
-              ORDER BY SUM(ABS(quantidade)) DESC LIMIT 5`, [mes]),
+              ORDER BY SUM(ABS(quantidade)) DESC LIMIT 5`, [mes,req.user.lojaId]),
       ]);
 
       const fatRealMes = parseFloat(fatMes.fat||0);
@@ -349,23 +349,23 @@ module.exports = function (pool) {
         sql = `SELECT codigo, nome AS descricao,
                       SUM(quantidade) AS valor_total, COUNT(DISTINCT data_venda) AS dias
                FROM vendas_produto
-               WHERE data_venda >= CURRENT_DATE - ${janela}
+               WHERE data_venda >= CURRENT_DATE - ${janela} AND loja_id=$1
                GROUP BY codigo, nome ORDER BY SUM(quantidade) DESC`;
       } else if (dim === 'frequencia') {
         sql = `SELECT codigo, nome AS descricao,
                       COUNT(DISTINCT data_venda) AS valor_total, SUM(quantidade) AS qtd
                FROM vendas_produto
-               WHERE data_venda >= CURRENT_DATE - ${janela}
+               WHERE data_venda >= CURRENT_DATE - ${janela} AND loja_id=$1
                GROUP BY codigo, nome ORDER BY COUNT(DISTINCT data_venda) DESC`;
       } else {
         sql = `SELECT codigo, nome AS descricao,
                       SUM(valor_total) AS valor_total, SUM(quantidade) AS qtd
                FROM vendas_produto
-               WHERE data_venda >= CURRENT_DATE - ${janela}
+               WHERE data_venda >= CURRENT_DATE - ${janela} AND loja_id=$1
                GROUP BY codigo, nome ORDER BY SUM(valor_total) DESC`;
       }
 
-      const { rows } = await pool.query(sql);
+      const { rows } = await pool.query(sql,[req.user.lojaId]);
       if (!rows.length) return res.json({ ok: true, data: [], janela, dim });
 
       // Calcular Pareto
@@ -393,8 +393,8 @@ module.exports = function (pool) {
             for (const it of resultado) {
               await pool.query(
                 `UPDATE produtos SET curva_abc=$1, curva_abc_valor=$2, curva_abc_em=NOW()
-                 WHERE codigo=$3`,
-                [it.classe, it.valor, it.codigo]
+                 WHERE codigo=$3 AND loja_id=$4`,
+                [it.classe, it.valor, it.codigo,req.user.lojaId]
               );
             }
           } catch(e) { console.warn('[curva-abc] update produtos:', e.message); }

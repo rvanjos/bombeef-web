@@ -468,8 +468,16 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
 .bbh-foot{font-size:10px;color:#72675f;padding:0 12px 10px}
 .bbh-host button:focus-visible,.bbh-form input:focus-visible{outline:2px solid #a95449;outline-offset:2px}
 @media(max-width:600px){.bbh-host{right:12px;bottom:calc(76px + env(safe-area-inset-bottom))}.bbh-drawer{right:8px;bottom:calc(132px + env(safe-area-inset-bottom));width:calc(100vw - 16px);height:min(620px,calc(100dvh - 150px - env(safe-area-inset-bottom)))}.bbh-form input{font-size:16px}.bbh-btn,.bbh-action{min-height:40px}}
+</style><style>
+#bb-session-loading{position:fixed;inset:0;z-index:15000;display:grid;place-items:center;background:#f5f3ef;color:#40312e;text-align:center;padding:24px}#bb-session-loading[hidden]{display:none!important}
+.bb-session-box{width:min(420px,100%);padding:28px;background:white;border:1px solid #e4ddd6;border-radius:14px;box-shadow:0 8px 35px #0001}
+.bb-session-box h2{font-size:20px;color:#8b0000;margin:0 0 10px}.bb-session-box p{font-size:14px;line-height:1.6}.bb-session-box button,.bb-homologacao button{background:#8b0000;color:white;border:0;border-radius:8px;padding:12px 16px;font:inherit;font-weight:600;cursor:pointer}
+.bb-homologacao{max-width:720px;margin:32px auto;padding:24px;border:1px solid #e5ddd6;background:white;border-radius:14px;line-height:1.6}.bb-homologacao h2{font-size:23px;color:#8b0000;margin:8px 0}.bb-homologacao p{margin:10px 0}.bb-homologacao small{display:block;color:#776a63}
+#scr-portal.bb-homologacao-ativa #pnav,#scr-portal.bb-homologacao-ativa #mob-menu-btn,#scr-portal.bb-homologacao-ativa .bbh-host{display:none!important}
 </style></head>
 <body>
+<div id="bb-session-loading" hidden role="status"><div class="bb-session-box"><h2>Bom Beef · Acesso seguro</h2><p id="bb-session-msg">Validando sua sessão...</p><button id="bb-session-retry" hidden onclick="location.reload()">Tentar novamente</button> <button id="bb-session-exit" hidden onclick="fazerLogout()">Sair</button></div></div>
+<script>if(sessionStorage.getItem("bb_token"))document.getElementById("bb-session-loading").hidden=false;</script>
 
 <!-- ── LOGIN ──────────────────────────────────────────────────────────────── -->
 <div id="scr-login" class="screen active">
@@ -601,6 +609,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
     </button>
   </nav>
   <div class="portal-content">
+    <div class="portal-page" id="page-homologacao"><section class="bb-homologacao"><small>UNIDADE EM HOMOLOGAÇÃO</small><h2 id="bb-homologacao-nome">Unidade selecionada</h2><p>Você está autenticado nesta unidade. O acesso operacional está temporariamente bloqueado enquanto validamos a separação dos dados.</p><p>Nenhum indicador financeiro ou cadastro de outra loja será exibido nesta tela. A operação de Valinhos continua disponível.</p><button id="bb-voltar-matriz" hidden onclick="voltarMatriz()">Voltar para Valinhos</button><small>Também é possível trocar a unidade no seletor do cabeçalho, sem informar a senha novamente.</small></section></div>
     <nav id="bb-app-nav" aria-label="Atalhos do aplicativo" hidden></nav>
     <div class="portal-page" id="page-app-inicio">
       <div class="bb-app-home">
@@ -1004,6 +1013,7 @@ let _refreshPromise     = null;
 
 async function apiFetch(path, opts={}) {
   if(_trocandoLoja || _saindoSessao) return {ok:false,erro:'Sessão em transição'};
+  if(lojaEmHomologacao()&&path.startsWith('/api/'))return {ok:false,erro:'Unidade em homologação'};
   const tkInicial = token();
   if(!tkInicial)return {ok:false,erro:'Aguardando autenticação'};
   try {
@@ -1095,6 +1105,8 @@ function broadcastToken() {
   });
 }
 
+function lojaEmHomologacao(){return !!usuario&&(usuario.em_homologacao===true||usuario.loja?.codigo!=='valinhos');}
+function voltarMatriz(){const l=usuario?.lojas?.find(x=>x.codigo==='valinhos');if(l)trocarLojaAtiva(l.id);}
 function renderLojaAtiva(){
   const sel=$('ph-store');
   $('dash-loja-ativa').textContent=usuario?.loja?.nome||'';
@@ -1111,6 +1123,7 @@ async function trocarLojaAtiva(lojaId){
   const anterior=token(),destino=Number(lojaId);
   if(!anterior||!Number.isSafeInteger(destino)||destino===Number(usuario?.loja?.id))return;
   _trocandoLoja=true;
+  $('bb-session-loading').hidden=false;$('bb-session-msg').textContent='Trocando de unidade com segurança...';$('bb-session-retry').hidden=true;$('bb-session-exit').hidden=true;
   pararSSE();
   const sel=$('ph-store');sel.disabled=true;
   try{
@@ -1125,8 +1138,9 @@ async function trocarLojaAtiva(lojaId){
     $('scr-portal').classList.remove('active');
     document.querySelectorAll('iframe').forEach(frame=>frame.remove());
     sessionStorage.setItem('bb_token',d.token);
+    fetch('/auth/logout',{method:'POST',keepalive:true,headers:{Authorization:'Bearer '+anterior,'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
     location.replace(location.pathname+location.search);
-  }catch(e){_trocandoLoja=false;iniciarSSE();alert(e.message);renderLojaAtiva();sel.disabled=false;}
+  }catch(e){_trocandoLoja=false;$('bb-session-loading').hidden=true;if(!lojaEmHomologacao())iniciarSSE();alert(e.message);renderLojaAtiva();sel.disabled=false;}
 }
 
 let _sseController=null;
@@ -1169,6 +1183,17 @@ function entrarNoPortal() {
   $('ph-role').textContent  = usuario.perfil==='gerente_operacional'?'Gerente operacional':usuario.perfil;
   window.BBPerfil?.iniciar(apiFetch,usuario.id);
   renderLojaAtiva();
+  if(lojaEmHomologacao()){
+    $('scr-login').classList.remove('active');$('scr-portal').classList.add('active','bb-homologacao-ativa');
+    document.querySelectorAll('.portal-page,.frame-container').forEach(p=>p.classList.remove('active'));
+    document.querySelectorAll('iframe').forEach(fr=>fr.remove());
+    $('bb-homologacao-nome').textContent=usuario.loja?.nome||'Unidade selecionada';
+    $('bb-voltar-matriz').hidden=!usuario.lojas?.some(l=>l.codigo==='valinhos');
+    $('page-homologacao').classList.add('active');$('bb-session-loading').hidden=true;
+    setSyncStatus('ok');iniciarHeartbeatSessao();renovarTokenSeNecessario();setInterval(renovarTokenSeNecessario,600000);
+    return;
+  }
+  $('bb-session-loading').hidden=true;
 
   // Define mês atual no seletor
   const hoje = new Date();
@@ -1560,7 +1585,7 @@ $('pnav-search').addEventListener('keydown', e => {
 })();
 
 window.BBAjudaContexto=function(tab,perfis=[]){
-  if(!usuario||_trocandoLoja||_saindoSessao)return false;
+  if(!usuario||_trocandoLoja||_saindoSessao||lojaEmHomologacao())return false;
   if(perfis.length&&!perfis.includes(usuario.perfil))return false;
   const b=[...document.querySelectorAll('#pnav > .pnav-tab[data-tab]')].find(x=>x.dataset.tab===tab);
   if(!b||b.dataset.bloqueado==='1')return false;
@@ -1580,7 +1605,7 @@ window.BBAjudaAbrirModulo=function(tab,sub){
   return true;
 };
 function showTab(tab) {
-  if (!usuario || _trocandoLoja || _saindoSessao) return;
+  if (!usuario || _trocandoLoja || _saindoSessao || lojaEmHomologacao()) return;
   const tabBtn = Array.from(document.querySelectorAll('.pnav-tab[data-tab]')).find(b => b.dataset.tab === tab);
   if (tabBtn && (tabBtn.style.display === 'none' || tabBtn.dataset.bloqueado === '1')) return;
   if (tab === 'inicio' && document.documentElement.classList.contains('bb-app')) tab = 'app-inicio';
@@ -2498,41 +2523,23 @@ function setSyncStatus(st) {
 // ── Auto-login ─────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
   localStorage.removeItem('bb_token');
-  const tk = token();
-  if (!tk) return;
-  $('btn-login').disabled=true;
-  try {
-
-  // Tenta renovar token expirado ANTES de verificar /auth/me
-  // Isso evita o logout desnecessário ao recarregar a página
-  try {
-    const payload = JSON.parse(atob(tk.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
-    const agora   = Math.floor(Date.now() / 1000);
-    if (payload.exp < agora + 14400) { // expirado ou expira em < 4h
-      const r = await fetch('/auth/refresh', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + tk }
-      }).then(r => r.json()).catch(() => ({ ok: false }));
-      if (r.ok && r.token && token()===tk && !_trocandoLoja) {
-        sessionStorage.setItem('bb_token', r.token);
-        console.log('[auth] Token renovado na inicialização');
-      } else if (payload.exp < agora) {
-        // Token expirado E não renovável — pede login
-        sessionStorage.removeItem('bb_token');
-        return;
-      }
+  const tk=token(),overlay=$('bb-session-loading');if(!tk){overlay.hidden=true;return;}
+  $('btn-login').disabled=true;overlay.hidden=false;
+  try{
+    let resposta=await fetch('/auth/me',{cache:'no-store',headers:{Authorization:'Bearer '+tk}});
+    if(resposta.status===401){
+      const refresh=await fetch('/auth/refresh',{method:'POST',headers:{Authorization:'Bearer '+tk}});
+      const r=await refresh.json();
+      if(refresh.ok&&r.ok&&r.token&&token()===tk){sessionStorage.setItem('bb_token',r.token);resposta=await fetch('/auth/me',{cache:'no-store',headers:{Authorization:'Bearer '+r.token}});}
+      else if([401,403].includes(refresh.status)){sessionStorage.removeItem('bb_token');overlay.hidden=true;return;}
+      else throw Error('Não foi possível renovar a sessão.');
     }
-  } catch(_) { /* ignora erro de decodificação */ }
-
-  // Agora busca dados do usuário com token válido
-  try {
-    const data = await fetch('/auth/me', {
-      headers: { 'Authorization': 'Bearer ' + (token()||'') }
-    }).then(r => r.json());
-    if (data.ok) { usuario = data.data; try{entrarNoPortal();}catch(e){console.error('[portal/init]',e);setSyncStatus('err');} }
-    else sessionStorage.removeItem('bb_token');
-  } catch(e) { console.error('[auth/me]',e); }
-  } finally { $('btn-login').disabled=false; }
+    const data=await resposta.json();
+    if(!resposta.ok||!data.ok||!data.data?.loja?.id)throw Error(data.erro||'Não foi possível validar a unidade.');
+    usuario=data.data;entrarNoPortal();
+  }catch(e){
+    console.error('[portal/init]',e);overlay.hidden=false;$('bb-session-msg').textContent='Não foi possível validar o acesso. Tente novamente sem precisar digitar sua senha.';$('bb-session-retry').hidden=false;$('bb-session-exit').hidden=false;
+  }finally{$('btn-login').disabled=false;}
 });
 
 // ── Mensagens dos iframes ──────────────────────────────────────────────────
