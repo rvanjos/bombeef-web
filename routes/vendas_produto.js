@@ -38,6 +38,7 @@ module.exports = (pool, app) => {
         loja_id      INTEGER NOT NULL DEFAULT bb_loja_padrao() REFERENCES lojas(id)
       )
     `).catch(()=>{});
+    await pool.query(`ALTER TABLE vendas_importacoes ADD COLUMN IF NOT EXISTS substituidos_json JSONB`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_vp_data    ON vendas_produto(data_venda)`).catch(()=>{});
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_vp_codigo  ON vendas_produto(codigo)`).catch(()=>{});
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_vp_import  ON vendas_produto(importacao_id)`).catch(()=>{});
@@ -48,7 +49,7 @@ module.exports = (pool, app) => {
   r.get('/importacoes', async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT * FROM vendas_importacoes ORDER BY criado_em DESC LIMIT 50`
+        `SELECT id,nome_arquivo,periodo_ini,periodo_fim,total_linhas,total_valor,criado_em FROM vendas_importacoes WHERE loja_id=$1 ORDER BY criado_em DESC LIMIT 50`,[req.user.lojaId]
       );
       res.json({ ok: true, data: rows });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
@@ -58,7 +59,14 @@ module.exports = (pool, app) => {
   // Body: { nome_arquivo, linhas: [{data_venda, codigo, nome, quantidade, valor_total}], substituir: bool }
   r.post('/importar', async (req, res) => {
     const { nome_arquivo, linhas, substituir } = req.body;
-    if (!linhas?.length) return res.status(400).json({ ok: false, erro: 'Sem linhas' });
+    const lojaId=req.user.lojaId;
+    if (!Array.isArray(linhas)||!linhas.length) return res.status(400).json({ ok: false, erro: 'Sem linhas' });
+    const numeroValido=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v));
+    const dataValida=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+    if(linhas.some(l=>!l||!dataValida(l.data_venda)||!String(l.codigo??'').trim()||!String(l.nome??'').trim()||!numeroValido(l.quantidade)||!numeroValido(l.valor_total)))return res.status(422).json({ok:false,erro:'Arquivo incompleto ou inválido: confira datas, produtos, quantidades e valores. Nenhum registro foi alterado.'});
+    const porDia=new Map();
+    for(const l of linhas){const d=porDia.get(l.data_venda)||{qtd:0,valor:0};d.qtd+=Math.abs(Number(l.quantidade));d.valor+=Math.abs(Number(l.valor_total));porDia.set(l.data_venda,d);}
+    if([...porDia.values()].some(d=>d.qtd>0&&d.valor===0)||![...porDia.values()].some(d=>d.valor>0))return res.status(422).json({ok:false,erro:'Há dias com vendas sem valores monetários. Importe o Relatório 101 completo. Nenhum histórico foi substituído.'});
 
     const client = await pool.connect();
     try {
@@ -69,30 +77,34 @@ module.exports = (pool, app) => {
       const periodoIni = datas[0];
       const periodoFim = datas[datas.length - 1];
 
-      // Substituir período existente?
-      if (substituir) {
-        await client.query(
-          `DELETE FROM vendas_produto WHERE data_venda BETWEEN $1 AND $2`,
-          [periodoIni, periodoFim]
-        );
+      // Serializa importações por loja e preserva exatamente os dias presentes no arquivo.
+      await client.query('SELECT pg_advisory_xact_lock(683101,$1::integer)',[lojaId]);
+      const dias=[...porDia.keys()];
+      const existentes=await client.query('SELECT COUNT(*)::int AS total FROM vendas_produto WHERE loja_id=$1 AND data_venda=ANY($2::date[])',[lojaId,dias]);
+      const sobrepostos=Number(existentes.rows[0].total);
+      if(sobrepostos&&substituir!==true){
+        await client.query('ROLLBACK');
+        return res.status(409).json({ok:false,erro:'Já existem vendas nestes dias. Confira a prévia e autorize a substituição expressamente.'});
       }
-
-      // Registra importação
       const imp = await client.query(
-        `INSERT INTO vendas_importacoes (nome_arquivo, periodo_ini, periodo_fim, total_linhas, total_valor)
-         VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-        [nome_arquivo, periodoIni, periodoFim, linhas.length,
-         linhas.reduce((s,l)=>s+parseFloat(l.valor_total||0),0)]
+        `INSERT INTO vendas_importacoes (nome_arquivo,periodo_ini,periodo_fim,total_linhas,total_valor,loja_id,substituidos_json)
+          VALUES ($1,$2,$3,$4,$5,$6,
+            (SELECT jsonb_agg(to_jsonb(v)) FROM vendas_produto v WHERE v.loja_id=$6 AND v.data_venda=ANY($7::date[])))
+          RETURNING id`,
+        [nome_arquivo,periodoIni,periodoFim,linhas.length,linhas.reduce((s,l)=>s+Number(l.valor_total),0),lojaId,dias]
       );
+      if(sobrepostos){
+        await client.query('DELETE FROM vendas_produto WHERE loja_id=$1 AND data_venda=ANY($2::date[])',[lojaId,dias]);
+      }
       const impId = imp.rows[0].id;
 
       // Insere linhas em batch
       for (const l of linhas) {
         await client.query(
-          `INSERT INTO vendas_produto (data_venda, codigo, nome, quantidade, valor_total, importacao_id)
-           VALUES ($1,$2,$3,$4,$5,$6)`,
+          `INSERT INTO vendas_produto (data_venda, codigo, nome, quantidade, valor_total, importacao_id,loja_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [l.data_venda, String(l.codigo), l.nome,
-           parseFloat(l.quantidade||0), parseFloat(l.valor_total||0), impId]
+           Number(l.quantidade), Number(l.valor_total), impId,lojaId]
         );
       }
 
@@ -114,23 +126,23 @@ module.exports = (pool, app) => {
           if (!it.qtd || it.qtd <= 0) continue;
           // Buscar produto_id por codigo (pode não existir — não falha)
           const prod = await pool.query(
-            `SELECT id FROM produtos WHERE codigo = $1 LIMIT 1`, [it.codigo]
+            `SELECT id FROM produtos WHERE codigo = $1 AND loja_id=$2 LIMIT 1`, [it.codigo,lojaId]
           );
           const prodId = prod.rows[0]?.id || null;
           await pool.query(`
             INSERT INTO movimentos_estoque
               (produto_id, produto_codigo, tipo_movimento, origem, origem_id,
                quantidade, estoque_anterior, estoque_posterior,
-               usuario_id, observacao, data_movimento)
+               usuario_id, observacao, data_movimento,loja_id)
             VALUES ($1,$2,'VENDA_ANALYTICS','vendas_produto',$3,
                     -$4::numeric, NULL, NULL,
-                    $5, $6, $7::date)
+                    $5, $6, $7::date,$8)
           `, [
             prodId, it.codigo, impId,
             it.qtd,
             req.usuario?.id || null,
             `Venda XMenu: ${it.nome} — ${it.qtd.toFixed(3)} un`,
-            it.data,
+            it.data,lojaId,
           ]);
         }
         events.emit(app, 'MOVIMENTO_ESTOQUE', {
@@ -344,14 +356,20 @@ module.exports = (pool, app) => {
   });
 
   // ── DELETE /importacoes/:id ─────────────────────────────────────────────────
-  r.delete('/importacoes/:id', async (req, res) => {
-    try {
-      await pool.query(`DELETE FROM vendas_produto WHERE importacao_id=$1`, [req.params.id]);
-      await pool.query(`DELETE FROM vendas_importacoes WHERE id=$1`, [req.params.id]);
-      res.json({ ok: true });
-    } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
+  r.delete('/importacoes/:id', async (req,res)=>{
+    const lojaId=req.user.lojaId,id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Importação inválida'});
+    const client=await pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(683101,$1::integer)',[lojaId]);
+      const {rows}=await client.query('SELECT id,substituidos_json IS NOT NULL AS tem_arquivo FROM vendas_importacoes WHERE id=$1 AND loja_id=$2 FOR UPDATE',[id,lojaId]);
+      if(!rows.length||rows[0].tem_arquivo){await client.query('ROLLBACK');return res.status(409).json({ok:false,erro:'Importação inexistente ou contém histórico arquivado. A exclusão foi bloqueada.'});}
+      await client.query('DELETE FROM vendas_produto WHERE importacao_id=$1 AND loja_id=$2',[id,lojaId]);
+      await client.query('DELETE FROM vendas_importacoes WHERE id=$1 AND loja_id=$2',[id,lojaId]);
+      await client.query('COMMIT');res.json({ok:true});
+    }catch(e){await client.query('ROLLBACK');res.status(500).json({ok:false,erro:e.message});}finally{client.release();}
   });
-
 
   // ── GET /margem-real ── Sprint 4.3 ─────────────────────────────────────────
   // Cruza vendas_produto × produtos para calcular margem real por produto
