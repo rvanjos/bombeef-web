@@ -261,6 +261,7 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
           email:  usuario.email,
           perfil: loja.perfil,
           loja: contextoLojaPublico(loja),
+          em_homologacao: require('../lib/multiloja-homologacao').lojaEmHomologacao(loja.loja_codigo),
           lojas: lojasDisponiveis.map(contextoLojaPublico),
         },
       });
@@ -280,13 +281,15 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
       );
       if (!rows.length) return res.status(404).json({ ok: false, erro: 'Usuário não encontrado' });
       const lojas = await listarLojasDoUsuario(pool, req.user.id);
-      const lojaAtual = lojas.find(loja => Number(loja.loja_id) === Number(req.user.lojaId)) || lojas[0] || null;
+      const lojaAtual = lojas.find(loja => Number(loja.loja_id) === Number(req.user.lojaId));
+      if(!lojaAtual)return res.status(403).json({ok:false,erro:'Vínculo da unidade não encontrado. Não será utilizada outra loja.'});
       res.json({
         ok: true,
         data: {
           ...rows[0],
           perfil: lojaAtual?.perfil || rows[0].perfil,
           loja: contextoLojaPublico(lojaAtual),
+          em_homologacao: require('../lib/multiloja-homologacao').lojaEmHomologacao(lojaAtual.loja_codigo),
           lojas: lojas.map(contextoLojaPublico),
         },
       });
