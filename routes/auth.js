@@ -36,7 +36,25 @@ const {
 module.exports = function (pool) {
   autenticar.configurarPool(pool);
   const r = express.Router();
-  r.use(['/usuarios', '/multiloja'], autenticar('admin'), exigirAdminGlobal(pool));
+  // Administração global não é uma permissão implícita do administrador local.
+  r.use('/multiloja', autenticar('admin'), exigirAdminGlobal(pool), (req,res,next)=>{
+    if(req.user.lojaCodigo!=='valinhos')return res.status(403).json({ok:false,erro:'Administração global disponível somente na matriz.'});
+    next();
+  });
+  r.use('/usuarios', autenticar('admin'), exigirAdminGlobal(pool));
+  // Contenção: alterações de identidade compartilhada exigem processo global próprio.
+  // O cadastro novo continua vinculado apenas à unidade ativa.
+  r.use('/usuarios/:id', async(req,res,next)=>{
+    if(!['PUT','DELETE','PATCH'].includes(req.method))return next();
+    try{
+      const id=Number(req.params.id);
+      if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Usuário inválido'});
+      const {rows}=await pool.query(`SELECT 1 FROM usuario_lojas ul WHERE ul.usuario_id=$1 AND ul.loja_id=$2
+        AND NOT EXISTS (SELECT 1 FROM usuario_lojas outro WHERE outro.usuario_id=ul.usuario_id AND outro.loja_id<>ul.loja_id)`,[id,req.user.lojaId]);
+      if(!rows.length)return res.status(403).json({ok:false,erro:'Usuário de outra loja ou compartilhado. A identidade compartilhada requer administração central.'});
+      next();
+    }catch(_){res.status(503).json({ok:false,erro:'Não foi possível validar o vínculo do usuário'});}
+  });
 
   // Helper: executa query com retry automático para ECONNRESET/banco reiniciando
   async function queryComRetry(sql, params = [], tentativas = 3) {
@@ -541,8 +559,9 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
   r.get('/usuarios', autenticar('admin'), async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id, nome, email, perfil, ativo, ultimo_login, criado_em, COALESCE(permissoes,'{}'::jsonb) AS permissoes,telefone,cargo,departamento,nome_social,email_notificacoes,email_confirmado_em,avisos_email
-         FROM usuarios ORDER BY nome ASC`
+        `SELECT u.id,u.nome,u.email,ul.perfil,(u.ativo AND ul.ativo) AS ativo,u.ultimo_login,u.criado_em,COALESCE(ul.permissoes,'{}'::jsonb) AS permissoes,u.telefone,u.cargo,u.departamento,u.nome_social,u.email_notificacoes,u.email_confirmado_em,u.avisos_email,
+          EXISTS(SELECT 1 FROM usuario_lojas outro WHERE outro.usuario_id=u.id AND outro.loja_id<>ul.loja_id) AS compartilhado
+         FROM usuarios u JOIN usuario_lojas ul ON ul.usuario_id=u.id WHERE ul.loja_id=$1 ORDER BY u.nome ASC`,[req.user.lojaId]
       );
       res.json({ ok: true, data: rows });
     } catch (e) {
