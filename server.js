@@ -386,8 +386,9 @@ app.locals.ssePublish = ssePublish;
 // Endpoint SSE — o front-end conecta aqui para receber eventos
 app.get('/api/events', require('./middleware/auth')(), (req, res) => {
   const canal = req.query.canal || 'geral';
-  const chave = chaveSSE(req.user.lojaId, canal);
-  if (!chave) return res.status(400).json({ok:false,erro:'Canal inválido'});
+  const canais=canal==='portal'?['estoque','produtos','boletos','faturamento','dre','validade','retiradas','fiado','compras','rh','cadastro']:[canal];
+  const chaves=canais.map(c=>chaveSSE(req.user.lojaId,c));
+  if (chaves.some(c=>!c)) return res.status(400).json({ok:false,erro:'Canal inválido'});
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
@@ -395,8 +396,7 @@ app.get('/api/events', require('./middleware/auth')(), (req, res) => {
   res.flushHeaders();
   res.write('data: {"type":"connected"}\n\n');
 
-  if (!sseClients.has(chave)) sseClients.set(chave, new Set());
-  sseClients.get(chave).add(res);
+  for(const chave of chaves){if(!sseClients.has(chave))sseClients.set(chave,new Set());sseClients.get(chave).add(res);}
 
   // Heartbeat a cada 25s para manter conexão viva
   const hb = setInterval(() => {
@@ -406,9 +406,7 @@ app.get('/api/events', require('./middleware/auth')(), (req, res) => {
 
   req.on('close', () => {
     clearInterval(hb);
-    const set=sseClients.get(chave);
-    set?.delete(res);
-    if(!set?.size)sseClients.delete(chave);
+    for(const chave of chaves){const set=sseClients.get(chave);set?.delete(res);if(!set?.size)sseClients.delete(chave);}
   });
 });
 

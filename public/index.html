@@ -1111,6 +1111,7 @@ async function trocarLojaAtiva(lojaId){
   const anterior=token(),destino=Number(lojaId);
   if(!anterior||!Number.isSafeInteger(destino)||destino===Number(usuario?.loja?.id))return;
   _trocandoLoja=true;
+  pararSSE();
   const sel=$('ph-store');sel.disabled=true;
   try{
     const resp=await fetch('/auth/loja-ativa',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+anterior,'Content-Type':'application/json'},body:JSON.stringify({loja_id:destino})});
@@ -1125,9 +1126,42 @@ async function trocarLojaAtiva(lojaId){
     document.querySelectorAll('iframe').forEach(frame=>frame.remove());
     sessionStorage.setItem('bb_token',d.token);
     location.replace(location.pathname+location.search);
-  }catch(e){_trocandoLoja=false;alert(e.message);renderLojaAtiva();sel.disabled=false;}
+  }catch(e){_trocandoLoja=false;iniciarSSE();alert(e.message);renderLojaAtiva();sel.disabled=false;}
 }
 
+let _sseController=null;
+function pararSSE(){if(_sseController)_sseController.abort();_sseController=null;}
+function iniciarSSE(){
+  if(_sseController||!token()||!usuario||_trocandoLoja||_saindoSessao)return;
+  const ctrl=new AbortController(),sessao=usuario;
+  _sseController=ctrl;
+  (async()=>{
+    try{
+      const r=await fetch('/api/events?canal=portal',{headers:{Authorization:'Bearer '+token()},signal:ctrl.signal,cache:'no-store'});
+      if(!r.ok||!r.body)throw Error('Canal de eventos indisponível');
+      const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='';
+      while(!ctrl.signal.aborted&&usuario===sessao){
+        const {value,done}=await reader.read();if(done)break;
+        buffer+=decoder.decode(value,{stream:true});
+        let pos;while((pos=buffer.indexOf('\n\n'))>=0){
+          const msg=buffer.slice(0,pos);buffer=buffer.slice(pos+2);
+          if(ctrl.signal.aborted||usuario!==sessao||_trocandoLoja||_saindoSessao)break;
+          try{
+            const line=msg.split('\n').find(x=>x.startsWith('data: '));if(!line)continue;
+            const ev=JSON.parse(line.slice(6));if(ev.type==='connected')continue;
+            document.querySelectorAll('iframe').forEach(fr=>{try{fr.contentWindow.postMessage({type:'bb_data_changed',evento:ev},location.origin);}catch(_){}});
+            if(typeof bbDistribuirEvento==='function')bbDistribuirEvento(ev);
+            if(['boletos_atualizado','faturamento_atualizado','dre_atualizado','estoque_atualizado','produtos_importados'].includes(ev.type))setTimeout(carregarKPIs,800);
+            if(['rh_atualizado','retiradas_atualizado','fiado_atualizado'].includes(ev.type))setTimeout(carregarPendentesAprovacao,500);
+          }catch(_){}
+        }
+        if(buffer.length>1000000)throw Error('Evento inválido');
+      }
+    }catch(_){}finally{
+      if(_sseController===ctrl){_sseController=null;if(!ctrl.signal.aborted&&usuario===sessao&&!_trocandoLoja&&!_saindoSessao)setTimeout(iniciarSSE,15000);}
+    }
+  })();
+}
 function entrarNoPortal() {
   $('ph-av').textContent   = (usuario.nome||'?')[0].toUpperCase();
   $('ph-uname').textContent = usuario.nome;
@@ -1206,11 +1240,12 @@ async function enviarHeartbeatSessao() {
       body:'{}'
     });
     const data = await res.json().catch(() => null);
+    if(token()===tk&&!_trocandoLoja&&!_saindoSessao)setSyncStatus(res.ok&&data?.ok?'ok':'err');
     if (data?.token && token()===tk && !_trocandoLoja) {
       sessionStorage.setItem('bb_token', data.token);
       broadcastToken();
     }
-  } catch(_) {}
+  } catch(_) {if(token()===tk&&!_trocandoLoja&&!_saindoSessao)setSyncStatus('err');}
 }
 
 function iniciarHeartbeatSessao() {
@@ -1223,6 +1258,7 @@ let _saindoSessao=false;
 async function fazerLogout() {
   if(_saindoSessao)return;
   _saindoSessao=true;
+  pararSSE();
   window.BBAjuda?.reset();
   const tk=token();
   // Revoga acesso local imediatamente, antes de qualquer chamada de rede.
@@ -2187,7 +2223,7 @@ function abrirPerdas(){
 
 async function carregarKPIs() {
   if (!usuario || (usuario.perfil !== 'admin' && !$('page-dashboard').classList.contains('active'))) return;
-  setSyncStatus('loading');
+  // O status de conexão é determinado pelo heartbeat autenticado.
 
   // Pega o mês selecionado
   const mesVal = $('dash-mes').value;
@@ -2208,8 +2244,7 @@ async function carregarKPIs() {
     const data = await apiFetch(url);
 
     if (!data.ok) {
-      setSyncStatus('err');
-      $('dash-sub').textContent = 'Erro ao carregar dados — verifique a conexão';
+      $('dash-sub').textContent = 'Não foi possível carregar os indicadores desta loja';
       return;
     }
 
@@ -2414,9 +2449,7 @@ async function carregarKPIs() {
     $('badge-retiradas').textContent = fmtBRL(d.retiradasMes);
     $('badge-retiradas').className   = 'sys-badge';
 
-    setSyncStatus('ok');
   } catch(e) {
-    setSyncStatus('err');
     console.error('[kpis]', e);
     $('dash-sub').textContent = 'Erro ao carregar dados';
   }
@@ -2496,9 +2529,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     const data = await fetch('/auth/me', {
       headers: { 'Authorization': 'Bearer ' + (token()||'') }
     }).then(r => r.json());
-    if (data.ok) { usuario = data.data; entrarNoPortal(); }
+    if (data.ok) { usuario = data.data; try{entrarNoPortal();}catch(e){console.error('[portal/init]',e);setSyncStatus('err');} }
     else sessionStorage.removeItem('bb_token');
-  } catch(_) { sessionStorage.removeItem('bb_token'); }
+  } catch(e) { console.error('[auth/me]',e); }
   } finally { $('btn-login').disabled=false; }
 });
 
@@ -2574,69 +2607,6 @@ window.addEventListener('message', e => {
       }
     } catch(_) {}
     return;
-  }
-
-  // ── SSE — escuta eventos do servidor e repassa para iframes ─────────────────
-  function conectarSSE() {
-    const src = new EventSource('/api/events?canal=estoque');
-    src.onmessage = (e) => {
-      try {
-        const ev = JSON.parse(e.data);
-        if (ev.type === 'connected') return;
-
-        // Notifica todos os iframes abertos sobre o evento
-        document.querySelectorAll('iframe').forEach(fr => {
-          try { fr.contentWindow.postMessage({ type: 'bb_data_changed', evento: ev }, window.location.origin); } catch(_) {}
-        });
-        // F1-01: distribui como bbEvent tipado (barramento centralizado)
-        if (typeof bbDistribuirEvento === 'function') bbDistribuirEvento(ev);
-
-        // Recarrega KPIs do portal
-        if (['estoque_atualizado','kit_estoque_atualizado','produtos_importados','cadastro_atualizado'].includes(ev.type)) {
-          setTimeout(carregarKPIs, 800);
-        }
-        if (['rh_atualizado','retiradas_atualizado','fiado_atualizado'].includes(ev.type)) {
-          setTimeout(carregarPendentesAprovacao, 500);
-        }
-      } catch(_) {}
-    };
-    src.onerror = () => {
-      // Reconecta automaticamente após 5s em caso de falha
-      src.close();
-      setTimeout(conectarSSE, 5000);
-    };
-  }
-  // Inicia SSE após login
-  function iniciarSSE() {
-    if (window._sseAtivo) return;
-    window._sseAtivo = true;
-
-    // Abre um canal SSE por domínio de dados
-    const canais = ['estoque','produtos','boletos','faturamento','dre','validade','retiradas','fiado','compras','rh','cadastro'];
-    canais.forEach(canal => {
-      function abrir() {
-        const src = new EventSource('/api/events?canal=' + canal);
-        src.onmessage = (e) => {
-          try {
-            const ev = JSON.parse(e.data);
-            if (ev.type === 'connected') return;
-            // Repassa para todos os iframes
-            document.querySelectorAll('iframe').forEach(fr => {
-              try { fr.contentWindow.postMessage({ type: 'bb_data_changed', evento: ev }, window.location.origin); } catch(_) {}
-            });
-            // F1-01: distribui como bbEvent tipado (barramento centralizado)
-            if (typeof bbDistribuirEvento === 'function') bbDistribuirEvento(ev);
-            // Atualiza KPIs do portal em mudanças financeiras
-            if (['boletos_atualizado','faturamento_atualizado','dre_atualizado',
-                 'estoque_atualizado','produtos_importados'].includes(ev.type)) {
-              setTimeout(carregarKPIs, 800);
-            }
-          } catch(_) {}
-        };
-        src.onerror = () => { src.close(); setTimeout(abrir, 5000); };
-      }
-      abrir();
-    });
   }
 
   // Iframe pedindo token — responde a todos os iframes imediatamente
