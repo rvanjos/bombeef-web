@@ -342,6 +342,12 @@ app.use('/api/', apiLimiter);
 // eram servidas em cache pelo browser após um PATCH/POST, mostrando dados
 // desatualizados mesmo com o fetch buscando "de novo"
 app.use('/api/', (req, res, next) => {
+  // Também protege rotas legadas antes dos routers de cada módulo.
+  const header=req.headers.authorization||'';
+  if(header.startsWith('Bearer ')){
+    let claims;try{claims=require('./lib/auth-token').verificarToken(header.slice(7));}catch(_){}
+    if(claims&&require('./lib/multiloja-homologacao').lojaEmHomologacao(claims.lojaCodigo))return require('./lib/multiloja-homologacao').responderHomologacao(res);
+  }
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.set('Pragma', 'no-cache');
   next();
