@@ -435,6 +435,7 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
   });
 
   r.post('/multiloja/lojas', autenticar('admin'), async (req, res) => {
+    if(req.user.lojaCodigo!=='valinhos')return res.status(403).json({ok:false,erro:'Administração de empresas e lojas disponível somente na matriz.'});
     const {empresa_id,nome,codigo,cnpj,timezone,endereco,cidade,uf,usuario_ids=[]}=req.body||{};
     if(!nome?.trim()) return res.status(400).json({ok:false,erro:'Nome da loja é obrigatório'});
     const codigoNormalizado=String(codigo||nome).normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -473,6 +474,7 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
   });
 
   r.put('/multiloja/lojas/:id', autenticar('admin'), async (req,res)=>{
+    if(req.user.lojaCodigo!=='valinhos')return res.status(403).json({ok:false,erro:'Administração de empresas e lojas disponível somente na matriz.'});
     const lojaId=Number(req.params.id);
     const {nome,cnpj,timezone,endereco,cidade,uf,ativa,usuario_ids}=req.body||{};
     if(!Number.isInteger(lojaId)) return res.status(400).json({ok:false,erro:'Loja inválida'});
@@ -508,6 +510,7 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
   });
 
   r.post('/multiloja/lojas/:id/ativar', autenticar('admin'), async(req,res)=>{
+    if(req.user.lojaCodigo!=='valinhos')return res.status(403).json({ok:false,erro:'Administração de empresas e lojas disponível somente na matriz.'});
     const lojaId=Number(req.params.id);
     if(!Number.isSafeInteger(lojaId)||lojaId<=0)return res.status(400).json({ok:false,erro:'Loja inválida'});
     try{

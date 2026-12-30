@@ -262,7 +262,7 @@
   function _injetarVisaoMultiloja(usuario) {
     if (!/\/config\.html$/i.test(location.pathname)) return;
     const perfil = usuario?.perfil || _perfilDoToken();
-    if (perfil !== 'admin' || document.getElementById('bb-multiloja-admin-link')) return;
+    if (perfil !== 'admin' || _payloadDoToken().lojaCodigo!=='valinhos' || document.getElementById('bb-multiloja-admin-link')) return;
     const btn = document.createElement('button');
     btn.id = 'bb-multiloja-admin-link';
     btn.type = 'button';
@@ -297,7 +297,7 @@
   function _dispararReady(usuario) {
     const usuarioEfetivo = usuario && usuario.perfil ? usuario : (w.__bbUsuario || _usuarioDoToken());
     if (usuarioEfetivo && usuarioEfetivo.perfil && !w.__bbUsuario) w.__bbUsuario = usuarioEfetivo;
-    if (_lojaAlterada || !getToken()) return;
+    if (_lojaAlterada || !getToken() || document.readyState==='loading') return;
     if (_bbReady) {
       _injetarVisaoMultiloja(usuarioEfetivo);
       _injetarPendenciasFuncionarios(usuarioEfetivo);
@@ -323,6 +323,7 @@
     }
   });
 
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>_dispararReady(w.__bbUsuario||_usuarioDoToken()),{once:true});
   if (getToken()) {
     setTimeout(() => _dispararReady(w.__bbUsuario || _usuarioDoToken()), 50);
     if (_emIframe && !w.__bbUsuario) {

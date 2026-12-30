@@ -448,7 +448,9 @@ window.addEventListener('message',e=>{
   const el=document.getElementById('config-loja-ativa'),nome=e.data.usuario?.loja?.nome;
   el.hidden=!nome;el.textContent=nome?'Loja ativa: '+nome:'';
 });
-window.onBBReady = () => { init(); };
+function podeAdministrarLojasGlobais(){try{const p=JSON.parse(atob(BB.api.token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return p.perfil==='admin'&&p.lojaCodigo==='valinhos';}catch(_){return false;}}
+function restringirLojasGlobais(){document.querySelectorAll('.nav-item,.mobile-nav-btn').forEach(el=>{if((el.getAttribute('onclick')||'').includes("showPage('lojas'"))el.style.display=podeAdministrarLojasGlobais()?'':'none';});}
+window.onBBReady = () => { restringirLojasGlobais();init(); };
 
 async function init(){
   await carregarConfig();
@@ -511,6 +513,7 @@ async function salvarConfig(){
 
 // ── Empresas e lojas ──────────────────────────────────────────────────────
 async function carregarLojas(){
+  if(!podeAdministrarLojasGlobais())return;
   const d=await api.get('/auth/multiloja/admin');
   if(!d.ok){ toast('Erro: '+(d.erro||'não foi possível carregar as lojas')); return; }
   lojas=d.data.lojas||[]; usuarios=d.data.usuarios||[]; vinculosLojas=d.data.vinculos||[];
@@ -1001,6 +1004,7 @@ async function salvarCat(){
 
 
 function showPage(page, el, fromMobile){
+  if(page==='lojas'&&!podeAdministrarLojasGlobais())return;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   const pageEl = document.getElementById('page-'+page);
   if(pageEl) pageEl.classList.add('active');
