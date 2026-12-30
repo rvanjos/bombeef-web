@@ -7,7 +7,7 @@ const st={
   mes:'',criterio:'data',de:'',ate:'',conta:'',
   sel:new Set(),detalhe:null,gruposFechados:new Set(),
   automaticas:new Map(),
-  limite:100,
+  limite:100, ordem:'recentes',
   filtrosAvancados:false,
   ferramentas:false
 };
@@ -272,6 +272,36 @@ function css(){
     .dla-row>*:nth-child(8){grid-column:2/-1;grid-row:5}
     .dla-act button,.dla-cat{min-height:44px}.dla-cat{font-size:16px}
   }`;
+  s.textContent+=`
+  body.dre-view-lancamentos #dre-main-tabs{padding:7px 14px;gap:4px}
+  body.dre-view-lancamentos .dre-ws-heading h1{font-size:19px}
+  body.dre-view-lancamentos .dre-ws-tabs{gap:16px}
+  body.dre-view-lancamentos .dre-main-tab{padding:5px 1px 7px}
+  body.dre-view-lancamentos .dre-ws-workbench{padding:4px 8px}
+  body.dre-view-lancamentos .dre-ws-context input,body.dre-view-lancamentos .dre-ws-context select,body.dre-view-lancamentos .dre-ws-context button{min-height:28px}
+  body.dre-view-lancamentos #dre-dash{padding:3px 10px!important}
+  body.dre-view-lancamentos #aviso-modo-dre{padding:3px 10px!important}
+  #dre-lanc-area{padding:10px 14px;min-height:0}
+  .dla-top{margin-bottom:6px;align-items:center}.dla-title{font-size:18px}
+  .dla-kpis{gap:7px;margin:6px 0 8px}
+  .dla-kpi{padding:6px 10px;border-top-width:2px}.dla-kpi b{font-size:18px;line-height:1.1}.dla-kpi span{font-size:10px}
+  .dla-filtros{padding:7px;gap:6px;margin-bottom:5px;grid-template-columns:minmax(160px,2fr) minmax(100px,1fr) minmax(95px,1fr) minmax(120px,1fr) minmax(125px,1.2fr) auto}
+  .dla-filtros input,.dla-filtros select{min-height:30px;padding:5px 7px}
+  .dla-filtros label{gap:2px;font-size:10px}
+  .dla-filter-clear{align-self:end;min-height:30px}
+  .dla-filtros details{grid-column:1/-1}.dla-filtros summary{padding:2px 0;font-size:11px}
+  .dla-note{margin:5px 1px;font-size:11px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+  .dla-note details{font-size:10px;color:var(--muted)}.dla-note summary{cursor:pointer}
+  .dla-note select{font:inherit;border:1px solid var(--border);border-radius:5px;padding:4px;background:white}
+  .dla-group{overflow:visible}.dla-list-scroll{overflow-x:auto;min-width:0;max-width:100%;max-height:56vh;max-height:56dvh;border-radius:10px}
+  .dla-headrow{position:sticky;top:0;z-index:2;min-height:30px}
+  .dla-row{min-height:42px;padding-top:5px;padding-bottom:5px;gap:8px}
+  .dla-desc strong{font-size:12px;line-height:1.3}.dla-desc small{font-size:10px;line-height:1.25}
+  .dla-cat{min-height:27px;padding:3px 5px}.dla-status{padding:3px 6px}.dla-act button{min-height:26px;padding:3px 6px}
+  @media(min-width:1100px){.dla-filtros{grid-template-columns:minmax(180px,2fr) minmax(110px,1fr) minmax(100px,1fr) minmax(135px,1fr) minmax(140px,1.2fr) auto}}
+  @media(max-width:1000px){.dla-filtros{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:700px){#dre-lanc-area{padding:8px}.dla-top{align-items:flex-start}.dla-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dla-filtros{grid-template-columns:repeat(2,minmax(0,1fr))}.dla-filtros label:first-child{grid-column:1/-1}.dla-filtros input,.dla-filtros select,.dla-filter-clear{min-height:44px}.dla-list-scroll{max-height:none;overflow:visible}.dla-row{padding:10px}.dla-cat,.dla-act button{min-height:44px}}
+  `;
   document.head.appendChild(s);
 }
 
@@ -401,7 +431,7 @@ function passa(t){
   if(st.origem!=='todas'&&origem(t)!==st.origem)return false;
   return true;
 }
-function listaFiltrada(){return txs().filter(passa);}
+function listaFiltrada(){return txs().filter(passa).sort((a,b)=>{const x=dataIso(a.data),y=dataIso(b.data);if(st.ordem==='maior')return Math.abs(Number(b.valor)||0)-Math.abs(Number(a.valor)||0)||y.localeCompare(x);if(st.ordem==='menor')return Math.abs(Number(a.valor)||0)-Math.abs(Number(b.valor)||0)||y.localeCompare(x);if(!x||!y)return Number(!x)-Number(!y);return st.ordem==='antigos'?x.localeCompare(y):y.localeCompare(x);});}
 function chaveGrupo(t){
   if(st.grupo==='fornecedor')return fornecedor(t)||'Sem fornecedor';
   if(st.grupo==='categoria')return t.categoria||'Sem categoria';
@@ -450,7 +480,7 @@ function render(){
 
   a.innerHTML=`
     <div class="dla-top">
-      <div><div class="dla-title">Lançamentos financeiros</div><div class="dla-sub">Aqui você corrige e organiza os dados. O Demonstrativo fica apenas para leitura do resultado e a Conferência somente para inconsistências.</div></div>
+      <div><div class="dla-title">Lançamentos financeiros</div></div>
       <div class="dla-top-actions">
         ${st.status==='IGNORADO'&&txs().some(t=>t.ignorar&&rendimento(t))?'<button class="btn bs" onclick="dreLancReativarRendimentos()">Reativar rendimentos</button>':''}
         <button class="btn bs" onclick="dreLancSelecionarVisiveis()">Selecionar visíveis</button>
@@ -476,6 +506,7 @@ function render(){
       </select></label>
       <label>Mês específico<input type="month" value="${esc(st.mes)}" onchange="dreLancFiltro('mes',this.value)"></label>
       <label>Banco / conta<select onchange="dreLancFiltro('conta',this.value)"><option value="">Todos os bancos e origens</option>${[...new Set(txs().map(contaBanco).filter(Boolean))].sort().map(c=>`<option value="${esc(c)}" ${st.conta===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+      <button class="btn bs dla-filter-clear" onclick="dreLancLimparFiltros()">Limpar filtros</button>
       <details ${st.filtrosAvancados?'open':''} ontoggle="dreLancFiltrosAvancados(this.open)"><summary>Mais filtros${st.de||st.ate||st.grupo!=='nenhum'||st.criterio!=='data'?' · ativos':''}</summary><div class="dla-advanced">
       <label>Agrupamento<select id="dla-grupo" onchange="dreLancGrupo(this.value)">
         <option value="nenhum">Sem agrupamento</option>
@@ -490,17 +521,16 @@ function render(){
       <label>Data de início<input type="date" value="${esc(st.de)}" onchange="dreLancFiltro('de',this.value)"></label>
       <label>Data de fim<input type="date" value="${esc(st.ate)}" onchange="dreLancFiltro('ate',this.value)"></label>
       </div></details>
-      <button class="btn bs" onclick="dreLancLimparFiltros()">Limpar filtros</button>
     </div>
-    <div class="dla-note">${l.length} lançamento(s) encontrado(s) · Entradas: ${brl(ativos.reduce((s,t)=>s+Math.max(0,Number(t.valor)||0),0))} · Saídas: ${brl(ativos.reduce((s,t)=>s+Math.max(0,-Number(t.valor)||0),0))}. Os filtros desta lista são independentes do mês do Demonstrativo. Sem mês preenchido, mostra todo o histórico carregado. Para retirar o outro banco, filtre a conta e confira cada linha em Ver. “Ignorar” mantém o histórico e retira o lançamento do cálculo; vínculos exigem revisão antes de excluir. Banco não identificado precisa de conferência no extrato original.</div>
+    <div class="dla-note">${l.length} lançamento(s) encontrado(s) · Entradas: ${brl(ativos.reduce((s,t)=>s+Math.max(0,Number(t.valor)||0),0))} · Saídas: ${brl(ativos.reduce((s,t)=>s+Math.max(0,-Number(t.valor)||0),0))} · <label>Ordenar <select onchange="dreLancOrdem(this.value)">${[['recentes','Mais recentes'],['antigos','Mais antigos'],['maior','Maior valor absoluto'],['menor','Menor valor absoluto']].map(([v,l])=>`<option value="${v}" ${st.ordem===v?'selected':''}>${l}</option>`).join('')}</select></label><details><summary>Sobre os filtros e vínculos</summary>Os filtros desta lista são independentes do mês do Demonstrativo. Sem mês preenchido, mostra todo o histórico carregado. Para retirar o outro banco, filtre a conta e confira cada linha em Ver. “Ignorar” mantém o histórico e retira o lançamento do cálculo; vínculos exigem revisão antes de excluir. Banco não identificado precisa de conferência no extrato original.</details></div>
     ${st.sel.size?`<div class="dla-bulk"><strong>${st.sel.size} selecionado(s)</strong><select id="dla-bulk-cat"><option value="">Escolha a categoria...</option>${catOptions('').replace('<option value="">— Sem categoria —</option>','')}</select><button class="btn bg" onclick="dreLancAplicarLote()">Aplicar categoria</button><button class="btn bs" onclick="dreLancLimparSel()">Limpar seleção</button></div>`:''}
-    ${visiveis.length?gs.map(([k,it])=>{
+    <div class="dla-list-scroll">${visiveis.length?gs.map(([k,it])=>{
       const key=encodeURIComponent(k||'_todos_'),fechado=st.gruposFechados.has(key);
       return `<div class="dla-group">
         ${st.grupo!=='nenhum'?`<div class="dla-gh" onclick="dreLancToggleGrupo('${key}')"><div class="dla-gh-left"><span>${fechado?'▸':'▾'}</span><strong>${esc(k)}</strong></div><div class="dla-gh-right"><span>${it.length} lançamento(s)</span><span>${brl(it.reduce((s,t)=>s+Number(t.valor||0),0))}</span></div></div>`:''}
         ${fechado?'':`<div class="dla-headrow"><span></span><span>Data</span><span>Origem</span><span>Lançamento / fornecedor</span><span>Categoria</span><span>Status</span><span style="text-align:right">Valor</span><span style="text-align:right">Ações</span></div>${it.map(row).join('')}`}
       </div>`;
-    }).join(''):'<div class="dla-empty">Nenhum lançamento encontrado com estes filtros.</div>'}
+    }).join(''):'<div class="dla-empty">Nenhum lançamento encontrado com estes filtros.</div>'}</div>
     ${l.length>visiveis.length?`<div style="display:flex;justify-content:center;padding:14px"><button class="btn bs" onclick="dreLancMais()">Mostrar mais ${Math.min(100,l.length-visiveis.length)} de ${l.length-visiveis.length} restantes</button></div>`:''}
   `;
   const grupo=a.querySelector('#dla-grupo');
@@ -577,8 +607,9 @@ root.dreLancCategoria=async input=>{
 root.dreLancRefresh=refresh;
 root.dreLancBusca=v=>{const campo=document.getElementById('dla-busca'),pos=campo?.selectionStart;st.q=v;st.limite=100;st.sel.clear();render();const novo=document.getElementById('dla-busca');novo?.focus();if(pos!=null)novo?.setSelectionRange(pos,pos);};
 root.dreLancFiltro=(campo,v)=>{if(!['mes','criterio','de','ate','conta'].includes(campo))return;st[campo]=v;st.limite=100;st.sel.clear();render();};
-root.dreLancLimparFiltros=()=>{Object.assign(st,{q:'',mes:'',criterio:'data',de:'',ate:'',conta:'',status:'todos',origem:'todas',limite:100});st.grupo='nenhum';st.filtrosAvancados=false;st.sel.clear();render();};
+root.dreLancLimparFiltros=()=>{Object.assign(st,{q:'',mes:'',criterio:'data',de:'',ate:'',conta:'',status:'todos',origem:'todas',limite:100,ordem:'recentes'});st.grupo='nenhum';st.filtrosAvancados=false;st.sel.clear();render();};
 root.dreLancGrupo=v=>{st.grupo=v;st.limite=100;render();};
+root.dreLancOrdem=v=>{if(!['recentes','antigos','maior','menor'].includes(v))return;st.ordem=v;st.limite=100;st.sel.clear();render();};
 root.dreLancMais=()=>{st.limite+=100;render();};
 root.dreLancStatus=v=>{st.status=v;st.sel.clear();st.limite=100;render();};
 root.dreLancOrigem=v=>{st.origem=v;st.sel.clear();st.limite=100;render();};
