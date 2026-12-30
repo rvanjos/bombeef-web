@@ -448,6 +448,26 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
 #page-dashboard .dash-details .dash-card{box-shadow:none}
 @media(max-width:700px){#page-dashboard .kpi-row,#page-dashboard .dash-admin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#page-dashboard .dash-details{padding:10px}#page-dashboard .dash-title{font-size:21px}#page-dashboard .kpi-card,#page-dashboard .dash-admin-card{padding:12px}#page-dashboard .fat-hero{padding:14px}}
 @media(max-width:360px){#page-dashboard .kpi-row,#page-dashboard .dash-admin-grid{grid-template-columns:1fr}}
+</style><style>
+.bbh-host[hidden],.bbh-drawer[hidden]{display:none!important}
+.bbh-host{position:fixed;right:16px;bottom:18px;z-index:9000;font-family:inherit;color:#302522}
+.bbh-launch{border:0;background:#8b0000;color:white;border-radius:24px;padding:12px 20px;font-weight:700;cursor:pointer;box-shadow:0 5px 20px #0003}
+.bbh-drawer{position:fixed;right:16px;bottom:70px;width:min(420px,calc(100vw - 32px));height:min(640px,calc(100dvh - 100px));display:flex;flex-direction:column;border:1px solid #e4dcd6;border-radius:15px;background:#fff;box-shadow:0 15px 60px #0003;overflow:hidden}
+.bbh-head{display:flex;align-items:center;justify-content:space-between;background:#8b0000;color:white;padding:14px 16px}
+.bbh-head strong{font-size:17px}.bbh-head .bbh-btn{color:white;background:transparent;border-color:#ffffff65}
+.bbh-tabs{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid #e5dfda}
+.bbh-btn,.bbh-action{font:inherit;font-size:12px;padding:9px 12px;border:1px solid #e3dcd6;border-radius:8px;background:white;color:#4a3832;cursor:pointer;font-weight:600}
+.bbh-tabs .bbh-btn[aria-pressed=true]{background:#f6eae7;color:#8b0000;border-color:#d8b8af}
+.bbh-feed{flex:1;min-height:0;overflow:auto;padding:12px;background:#f8f6f3;font-size:13px;line-height:1.5}
+.bbh-answer,.bbh-user,.bbh-guide{margin:0 0 9px;padding:11px 12px;border-radius:10px;background:white;border:1px solid #e6dfd9;overflow-wrap:anywhere}
+.bbh-user{margin-left:28px;background:#f5e7e3;border:0}
+.bbh-guide h3{font-size:14px;margin:0 0 6px;color:#8b0000}.bbh-guide p{margin:0 0 9px;font-size:13px}
+.bbh-action{background:#8b0000;color:white;border-color:#8b0000}
+.bbh-form{display:flex;gap:7px;padding:10px;border-top:1px solid #e6dfd9}
+.bbh-form input{flex:1;min-width:0;border:1px solid #ded7d0;border-radius:8px;padding:10px;font:inherit;font-size:14px}
+.bbh-foot{font-size:10px;color:#72675f;padding:0 12px 10px}
+.bbh-host button:focus-visible,.bbh-form input:focus-visible{outline:2px solid #a95449;outline-offset:2px}
+@media(max-width:600px){.bbh-host{right:12px;bottom:calc(76px + env(safe-area-inset-bottom))}.bbh-drawer{right:8px;bottom:calc(132px + env(safe-area-inset-bottom));width:calc(100vw - 16px);height:min(620px,calc(100dvh - 150px - env(safe-area-inset-bottom)))}.bbh-form input{font-size:16px}.bbh-btn,.bbh-action{min-height:40px}}
 </style></head>
 <body>
 
@@ -1129,6 +1149,7 @@ function entrarNoPortal() {
   }
   $('scr-login').classList.remove('active');
   $('scr-portal').classList.add('active');
+  window.BBAjuda?.start();
   carregarNomeEmpresa();
   carregarLogoDoServidor();
 
@@ -1202,6 +1223,7 @@ let _saindoSessao=false;
 async function fazerLogout() {
   if(_saindoSessao)return;
   _saindoSessao=true;
+  window.BBAjuda?.reset();
   const tk=token();
   // Revoga acesso local imediatamente, antes de qualquer chamada de rede.
   sessionStorage.removeItem('bb_token');
@@ -1501,6 +1523,26 @@ $('pnav-search').addEventListener('keydown', e => {
   }
 })();
 
+window.BBAjudaContexto=function(tab,perfis=[]){
+  if(!usuario||_trocandoLoja||_saindoSessao)return false;
+  if(perfis.length&&!perfis.includes(usuario.perfil))return false;
+  const b=[...document.querySelectorAll('#pnav > .pnav-tab[data-tab]')].find(x=>x.dataset.tab===tab);
+  if(!b||b.dataset.bloqueado==='1')return false;
+  if(tab==='inicio')return true;
+  return b.style.display!=='none'&&(!b.dataset.perfil||b.dataset.perfil.split(',').some(p=>p==='*'||p===usuario.perfil));
+};
+window.BBAjudaAbrirModulo=function(tab,sub){
+  if(!window.BBAjudaContexto(tab))return false;
+  if(tab==='inicio'&&usuario.perfil==='admin'){showTab('dashboard');return true;}
+  showTab(tab);
+  if(tab==='rh'&&sub==='documentos'){
+    const frame=document.getElementById('iframe-rh');
+    if(frame){
+      try{const url=new URL(frame.dataset.src||frame.getAttribute('src'),location.href);url.pathname=usuario.perfil==='admin'?'/rh.html':'/rh-funcionario.html';url.searchParams.set('aba','documentos');url.searchParams.set('_load',String(Date.now()));delete frame.dataset.loaded;frame.src=url.href;}catch(_){}
+    }
+  }
+  return true;
+};
 function showTab(tab) {
   if (!usuario || _trocandoLoja || _saindoSessao) return;
   const tabBtn = Array.from(document.querySelectorAll('.pnav-tab[data-tab]')).find(b => b.dataset.tab === tab);
@@ -2741,5 +2783,6 @@ async function carregarLogoDoServidor() {
   </div>
 </div>
 
+<script src="/js/bb-ajuda.js?v=1"></script>
 </body>
 </html>
