@@ -11,6 +11,7 @@
 
 const { verificarToken } = require('../lib/auth-token');
 const { executarNaLoja } = require('../lib/tenant-context');
+const {acessoOperacionalBloqueado,responderHomologacao}=require('../lib/multiloja-homologacao');
 
 let poolAutenticacao=null;
 function configurarPool(pool){poolAutenticacao=pool;}
@@ -54,7 +55,7 @@ function autenticar(perfisPermitidos = null) {
     return executarNaLoja(req.user.lojaId,async()=>{
       if(!poolAutenticacao)return res.status(503).json({ok:false,erro:'Autenticação inicializando. Tente novamente.'});
       try{
-        const {rows}=await poolAutenticacao.query(`SELECT ul.perfil,ul.permissoes
+        const {rows}=await poolAutenticacao.query(`SELECT ul.perfil,ul.permissoes,l.codigo AS loja_codigo
           FROM usuario_lojas ul JOIN usuarios u ON u.id=ul.usuario_id AND u.ativo=true
           JOIN lojas l ON l.id=ul.loja_id AND l.ativa=true AND l.pronta_operacao=true
           JOIN empresas e ON e.id=l.empresa_id AND e.ativa=true
@@ -65,6 +66,8 @@ function autenticar(perfisPermitidos = null) {
           [req.user.id,req.user.lojaId,req.user.vinculoLojaId,req.user.sessaoId]);
         if(!rows.length)return res.status(401).json({ok:false,erro:'Acesso à loja ou sessão encerrado. Entre novamente.'});
         req.user.perfil=rows[0].perfil;req.user.permissoes=rows[0].permissoes||{};
+        req.user.lojaCodigo=rows[0].loja_codigo;
+        if(acessoOperacionalBloqueado(req.user.lojaCodigo,req.originalUrl))return responderHomologacao(res);
         if(perfisPermitidos){
           const permitidos=Array.isArray(perfisPermitidos)?perfisPermitidos:[perfisPermitidos];
           if(!permitidos.includes(req.user.perfil))return res.status(403).json({ok:false,erro:'Acesso negado. Perfil necessário: '+permitidos.join(' ou ')});
