@@ -128,7 +128,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);}
 }
 
 </style>
-</head>
+<style>.bb-global-only[hidden]{display:none!important}</style></head>
 <body>
 <div class="ph" id="config-ph"><span style="font-size:20px">⚙️</span><h2>Configurações do Sistema</h2></div>
 <script>
@@ -140,7 +140,7 @@ if(window.self !== window.top){
 <!-- Menu mobile (visível apenas em telas pequenas) -->
 <div class="mobile-nav" id="mobile-nav">
   <button class="mobile-nav-btn active" onclick="showPage('sistema',this,true)">⚙️ Sistema</button>
-  <button class="mobile-nav-btn admin-only" onclick="showPage('lojas',this,true)">🏢 Lojas</button>
+  <button class="mobile-nav-btn admin-only bb-global-only" hidden onclick="showPage('lojas',this,true)">🏢 Lojas</button>
   <button class="mobile-nav-btn" onclick="showPage('usuarios',this,true)">👤 Usuários</button>
   <button class="mobile-nav-btn" onclick="showPage('funcionarios',this,true)">👥 Funcionários</button>
 
@@ -152,7 +152,7 @@ if(window.self !== window.top){
     <div class="sb-sec">Configurações gerais</div>
     <div class="nav-item active" onclick="showPage('sistema',this)">⚙️ Sistema</div>
     <div class="sb-sec">Unidades e acessos</div>
-    <div class="nav-item admin-only" onclick="showPage('lojas',this)">🏢 Empresas e Lojas</div>
+    <div class="nav-item admin-only bb-global-only" hidden onclick="showPage('lojas',this)">🏢 Empresas e Lojas</div>
     <div class="nav-item" onclick="showPage('usuarios',this)">👤 Usuários</div>
     <div class="nav-item" onclick="showPage('funcionarios',this)">👥 Funcionários</div>
     <div class="sb-sec">Financeiro</div>
@@ -449,7 +449,7 @@ window.addEventListener('message',e=>{
   el.hidden=!nome;el.textContent=nome?'Loja ativa: '+nome:'';
 });
 function podeAdministrarLojasGlobais(){try{const p=JSON.parse(atob(BB.api.token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return p.perfil==='admin'&&p.lojaCodigo==='valinhos';}catch(_){return false;}}
-function restringirLojasGlobais(){document.querySelectorAll('.nav-item,.mobile-nav-btn').forEach(el=>{if((el.getAttribute('onclick')||'').includes("showPage('lojas'"))el.style.display=podeAdministrarLojasGlobais()?'':'none';});}
+function restringirLojasGlobais(){document.querySelectorAll('.bb-global-only').forEach(el=>{el.hidden=!podeAdministrarLojasGlobais();});}
 window.onBBReady = () => { restringirLojasGlobais();init(); };
 
 async function init(){
@@ -565,7 +565,7 @@ async function ativarLoja(id){
 async function statusAvisosUsuarios(){const d=await api.get('/auth/perfil/avisos/status');const el=document.getElementById('email-status-usuarios');if(!el)return;el.textContent=d.ok?(d.configurado?'Envio de e-mails configurado. ':'Avisos por e-mail ainda não estão ativos. Isso não impede salvar usuários ou permissões. ')+(d.data||[]).map(x=>x.status+': '+x.quantidade).join(' · '):'Não foi possível consultar os avisos.';if(d.configurado){const b=document.createElement('button');b.className='btn btn-s';b.textContent='Reprocessar avisos com falha';b.onclick=async()=>{b.disabled=true;const r=await api.post('/auth/perfil/avisos/reprocessar',{});toast(r.ok?'Fila reprocessada':r.erro);statusAvisosUsuarios();};el.append(b);}}
 async function carregarUsuarios(){
   const d = await api.get('/auth/usuarios');
-  if(!d.ok) return;
+  if(!d.ok){document.getElementById('tbody-usr').textContent=d.erro||'Não foi possível consultar os usuários desta loja.';return;}
   usuarios = d.data;
   statusAvisosUsuarios();
   const tb = document.getElementById('tbody-usr');
