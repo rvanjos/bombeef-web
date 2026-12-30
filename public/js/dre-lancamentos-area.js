@@ -218,6 +218,60 @@ function css(){
     #dre-actions summary,#dre-actions button{min-height:44px;display:flex;align-items:center}
     .dla-gh-right{display:none}.dld-grid{grid-template-columns:1fr}
   }`;
+  s.textContent+=`
+  /* Apresentação financeira: somente interface, sem alterar a fonte dos dados. */
+  #dre-main-tabs{padding:12px 20px 10px;gap:10px;background:#fff;border-color:#e8e5df}
+  .dre-ws-heading h1{font-size:23px;letter-spacing:-.6px;font-weight:700;color:#302522}
+  .dre-ws-tabs{gap:18px;border-bottom:1px solid #e8e5df}
+  .dre-main-tab{border:0;border-radius:0;background:transparent;padding:9px 2px 11px;color:#716963;font-weight:600;border-bottom:3px solid transparent}
+  .dre-main-tab.active{background:transparent;color:#8b0000;border-bottom-color:#8b0000}
+  .dre-ws-workbench{background:#faf9f7;border-color:#e8e5df;border-radius:8px}
+  #dre-lanc-area{background:#f5f3ef;padding:18px 20px}
+  .dla-title{font-size:23px;letter-spacing:-.5px;color:#302522}
+  .dla-sub{font-size:12px;line-height:1.5;color:#736d66}
+  .dla-kpis{gap:10px;margin:16px 0}
+  .dla-kpi{border:1px solid #e6e2dd;border-top:3px solid #988c80;border-radius:9px;padding:13px 14px;box-shadow:none}
+  .dla-kpi.blue{border-left:1px solid #e6e2dd;border-top-color:#68819a}
+  .dla-kpi.warn{border-left:1px solid #e6e2dd;border-top-color:#b68e4a}
+  .dla-kpi.red{border-left:1px solid #e6e2dd;border-top-color:#ae6258}
+  .dla-kpi.green{border-left:1px solid #e6e2dd;border-top-color:#64846b}
+  .dla-kpi b{font-size:23px;font-variant-numeric:tabular-nums;color:#302522}
+  .dla-kpi span{font-size:11px}
+  .dla-filtros{padding:12px;gap:10px;border-color:#e6e2dd;box-shadow:none}
+  .dla-filtros input,.dla-filtros select{min-height:36px;border-color:#dedad4}
+  .dla-group{border:1px solid #e6e2dd;box-shadow:none;overflow-x:auto;border-radius:10px}
+  .dla-headrow,.dla-row{grid-template-columns:28px 88px 78px minmax(210px,1.8fr) minmax(155px,1.2fr) 110px 106px 86px;gap:10px;min-width:960px;padding:0 13px}
+  .dla-headrow{min-height:39px;background:#f2f2ef;color:#656e65;font-size:10px;letter-spacing:.4px}
+  .dla-row{min-height:62px;padding-top:9px;padding-bottom:9px;font-size:12px;border-bottom-color:#eeece8}
+  .dla-row:hover{background:#faf9f7}
+  .dla-desc strong{font-size:13px;font-weight:600;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+  .dla-desc small{font-size:11px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+  .dla-cat{font-size:11px;min-height:32px;border-color:#e2dfda;border-radius:7px}
+  .dla-status{font-size:10px;line-height:1.4;border-radius:5px;padding:5px 7px;font-weight:600;justify-self:start;text-align:left}
+  .dla-status.PENDENTE{background:#f7eedc;color:#8b622a}.dla-status.REVISAR{background:#f5e4e0;color:#994d43}.dla-status.CLASSIFICADO{background:#e7efe7;color:#42684b}.dla-status.VINCULADO{background:#e6edf4;color:#426381}.dla-status.REIMPORTADO{background:#efebe6;color:#756454}
+  .dla-val{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}.dla-val.neg{color:#a34541}.dla-val.pos{color:#347253}
+  .dla-act button{min-height:30px;color:#645b54;border-color:#e4dfd9;padding:5px 8px}
+  .dla-act button:last-child{color:#8b0000;font-weight:600}
+  .dla-note{font-size:11px;line-height:1.5;margin:10px 2px}
+  .dla-row input[type=checkbox]{accent-color:#8b0000}
+  .dld-head{padding:20px;background:#faf8f5}.dld-title{font-size:18px;line-height:1.4}
+  .dld-field{padding:12px;background:#faf9f7}.dld-field b{font-size:13px}
+  .dld-section{font-size:11px;letter-spacing:.5px}.dld-actions button{min-height:36px}
+  @media(min-width:701px) and (max-width:1050px){
+    .dla-headrow>*:nth-child(3),.dla-row>*:nth-child(3),.dla-headrow>*:nth-child(6),.dla-row>*:nth-child(6){display:block}
+  }
+  @media(max-width:700px){
+    #dre-main-tabs{padding:9px}.dre-ws-tabs{gap:10px}.dre-main-tab{font-size:11px}
+    #dre-lanc-area{padding:10px}.dla-kpi{padding:10px}.dla-kpi b{font-size:19px}
+    .dla-row{min-width:0;grid-template-columns:24px minmax(0,1fr) auto;gap:7px;padding:12px}
+    .dla-row>*:nth-child(2){display:block!important;grid-column:2;grid-row:1;font-size:11px;color:#746d65}
+    .dla-row>*:nth-child(1){grid-row:1}.dla-row>*:nth-child(4){grid-column:2;grid-row:2}
+    .dla-row>*:nth-child(7){grid-column:3;grid-row:2}
+    .dla-row>*:nth-child(5){grid-column:2/-1;grid-row:4}
+    .dla-row>*:nth-child(6){display:block!important;grid-column:2;grid-row:3}
+    .dla-row>*:nth-child(8){grid-column:2/-1;grid-row:5}
+    .dla-act button,.dla-cat{min-height:44px}.dla-cat{font-size:16px}
+  }`;
   document.head.appendChild(s);
 }
 
@@ -231,7 +285,7 @@ function nav(){
   }
   n.innerHTML=`
     <div class="dre-ws-heading">
-      <h1>DRE</h1>
+      <h1>Resultado financeiro</h1>
       <div class="dre-ws-imports">
         <button type="button" class="dre-ws-upload primary" title="OFX, OFC, Excel ou CSV" onclick="document.getElementById('f-ofx').click()">Importar extrato OFX</button>
         <button type="button" class="dre-ws-upload" onclick="document.getElementById('f-cc').click()">Importar fatura de cartão</button>
@@ -364,6 +418,7 @@ function grupos(l=listaFiltrada()){
   return [...m.entries()].sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'pt-BR'));
 }
 
+const statusLabel=s=>({PENDENTE:'A classificar',REVISAR:'Revisar',CLASSIFICADO:'Classificado',VINCULADO:'Vinculado',IGNORADO:'Ignorado',REIMPORTADO:'Reimportado'}[s]||s);
 function row(t){
   const s=status(t),v=Number(t.valor||0),id=String(t.id);
   return `<div class="dla-row" data-id="${esc(id)}">
@@ -372,7 +427,7 @@ function row(t){
     <span>${esc(origem(t))}</span>
     <div class="dla-desc"><strong title="${esc(descricao(t))}">${esc(descricao(t))}</strong><small>${esc(fornecedor(t)||'Sem fornecedor')}</small>${contaBanco(t)?`<small>${esc(contaBanco(t))}</small>`:''}</div>
     <div class="dla-category"><input aria-label="Categoria do lançamento" class="dla-cat ${!t.categoria?'pendente':''}" list="cats-dl" value="${esc(t.categoria||'')}" placeholder="— Sem categoria —" onchange="dreLancCategoria(this)"></div>
-    <span class="dla-status ${esc(s)}" title="${t.ignorar?esc(motivoIgnorado(t)):esc(s)}">${esc(s)}</span>
+    <span class="dla-status ${esc(s)}" title="${t.ignorar?esc(motivoIgnorado(t)):esc(s)}">${esc(statusLabel(s))}</span>
     <span class="dla-val ${v<0?'neg':'pos'}">${brl(v)}</span>
     <div class="dla-act">
       <button title="${t.ignorar?'Reativar':'Ignorar'}" onclick="togIgn('${esc(id)}');dreLancRefresh()">${t.ignorar?'↩️':'🚫'}</button>
@@ -395,7 +450,7 @@ function render(){
 
   a.innerHTML=`
     <div class="dla-top">
-      <div><div class="dla-title">Lançamentos</div><div class="dla-sub">Aqui você corrige e organiza os dados. O Demonstrativo fica apenas para leitura do resultado e a Conferência somente para inconsistências.</div></div>
+      <div><div class="dla-title">Lançamentos financeiros</div><div class="dla-sub">Aqui você corrige e organiza os dados. O Demonstrativo fica apenas para leitura do resultado e a Conferência somente para inconsistências.</div></div>
       <div class="dla-top-actions">
         ${st.status==='IGNORADO'&&txs().some(t=>t.ignorar&&rendimento(t))?'<button class="btn bs" onclick="dreLancReativarRendimentos()">Reativar rendimentos</button>':''}
         <button class="btn bs" onclick="dreLancSelecionarVisiveis()">Selecionar visíveis</button>
@@ -413,7 +468,7 @@ function render(){
       <label>Buscar<input id="dla-busca" placeholder="Fornecedor, descrição, banco, NF, valor..." value="${esc(st.q)}" oninput="dreLancBusca(this.value)"></label>
       <label>Status<select onchange="dreLancStatus(this.value)">
         <option value="todos">Todos os status</option>
-        ${['PENDENTE','REVISAR','CLASSIFICADO','VINCULADO','IGNORADO','REIMPORTADO'].map(x=>`<option value="${x}" ${st.status===x?'selected':''}>${x}</option>`).join('')}
+        ${['PENDENTE','REVISAR','CLASSIFICADO','VINCULADO','IGNORADO','REIMPORTADO'].map(x=>`<option value="${x}" ${st.status===x?'selected':''}>${esc(statusLabel(x))}</option>`).join('')}
       </select></label>
       <label>Origem<select onchange="dreLancOrigem(this.value)">
         <option value="todas">Todas as origens</option>
