@@ -449,7 +449,7 @@ window.addEventListener('message',e=>{
   el.hidden=!nome;el.textContent=nome?'Loja ativa: '+nome:'';
 });
 function podeAdministrarLojasGlobais(){try{const p=JSON.parse(atob(BB.api.token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return p.perfil==='admin'&&p.lojaCodigo==='valinhos';}catch(_){return false;}}
-function restringirLojasGlobais(){document.querySelectorAll('[onclick*="showPage(\'lojas\'"]').forEach(el=>el.style.display=podeAdministrarLojasGlobais()?'':'none');}
+function restringirLojasGlobais(){document.querySelectorAll('.nav-item,.mobile-nav-btn').forEach(el=>{if((el.getAttribute('onclick')||'').includes("showPage('lojas'"))el.style.display=podeAdministrarLojasGlobais()?'':'none';});}
 window.onBBReady = () => { restringirLojasGlobais();init(); };
 
 async function init(){
