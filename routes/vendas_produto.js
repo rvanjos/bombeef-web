@@ -356,14 +356,20 @@ module.exports = (pool, app) => {
   });
 
   // ── DELETE /importacoes/:id ─────────────────────────────────────────────────
-  r.delete('/importacoes/:id', async (req, res) => {
-    try {
-      await pool.query(`DELETE FROM vendas_produto WHERE importacao_id=$1`, [req.params.id]);
-      await pool.query(`DELETE FROM vendas_importacoes WHERE id=$1`, [req.params.id]);
-      res.json({ ok: true });
-    } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
+  r.delete('/importacoes/:id', async (req,res)=>{
+    const lojaId=req.user.lojaId,id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,erro:'Importação inválida'});
+    const client=await pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(683101,$1::integer)',[lojaId]);
+      const {rows}=await client.query('SELECT id,substituidos_json IS NOT NULL AS tem_arquivo FROM vendas_importacoes WHERE id=$1 AND loja_id=$2 FOR UPDATE',[id,lojaId]);
+      if(!rows.length||rows[0].tem_arquivo){await client.query('ROLLBACK');return res.status(409).json({ok:false,erro:'Importação inexistente ou contém histórico arquivado. A exclusão foi bloqueada.'});}
+      await client.query('DELETE FROM vendas_produto WHERE importacao_id=$1 AND loja_id=$2',[id,lojaId]);
+      await client.query('DELETE FROM vendas_importacoes WHERE id=$1 AND loja_id=$2',[id,lojaId]);
+      await client.query('COMMIT');res.json({ok:true});
+    }catch(e){await client.query('ROLLBACK');res.status(500).json({ok:false,erro:e.message});}finally{client.release();}
   });
-
 
   // ── GET /margem-real ── Sprint 4.3 ─────────────────────────────────────────
   // Cruza vendas_produto × produtos para calcular margem real por produto
