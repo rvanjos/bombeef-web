@@ -298,6 +298,8 @@ async function conectarComRetry() {
       const r = await pool.query('SELECT NOW()');
       console.log('[db] conectado:', r.rows[0].now);
       await autoMigrate();
+      // Diagnóstico não bloqueante e sem DDL/DML; não interfere no atendimento.
+      setTimeout(()=>require('./lib/multiloja-diagnostico').registrarDiagnostico(pool),1500).unref();
       return;
     } catch(e) {
       console.error(`[db] tentativa ${i}/8:`, e.message);
