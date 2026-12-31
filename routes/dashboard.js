@@ -11,7 +11,7 @@ const express    = require('express');
 const autenticar = require('../middleware/auth');
 const {acesso:acessoRetiradas}=require('../lib/retiradas-politica');
 
-module.exports = function (pool) {
+module.exports = function (pool,{piloto=require('../lib/dashboard-piloto-restrito').criarPilotoGerencial()}={}) {
   const r = express.Router();
   r.use(autenticar());
 
@@ -167,7 +167,7 @@ module.exports = function (pool) {
   });
 
   // ── GET /gerencial — Dashboard Gerencial completo (F2-10) ─────────────────
-  const carregarGerencial = async (req, res) => {
+  const consultarGerencial = async (req, db, estrito=false) => {
     const mesRaw = req.query.mes || '';
     const mes = mesRaw.replace(/-(\d{4})$/, '/$1') || (() => {
       const d = new Date();
@@ -179,12 +179,12 @@ module.exports = function (pool) {
       : `${String(parseInt(mm)-1).padStart(2,'0')}/${yy}`;
 
     const safe = async (sql, p=[]) => {
-      try { return (await pool.query(sql, p)).rows; }
-      catch(e) { console.warn('[dashboard/gerencial]', e.message); return []; }
+      try { return (await db.query(sql, p)).rows; }
+      catch(e) { if(estrito)throw e;console.warn('[dashboard/gerencial]', e.message); return []; }
     };
     const r1 = async (sql, p=[]) => {
-      try { return (await pool.query(sql, p)).rows[0] || {}; }
-      catch(e) { return {}; }
+      try { return (await db.query(sql, p)).rows[0] || {}; }
+      catch(e) { if(estrito)throw e;return {}; }
     };
 
     try {
@@ -276,7 +276,7 @@ module.exports = function (pool) {
         total_qtd: parseFloat(r.total_qtd||0),
       }));
 
-      res.json({ ok: true, data: {
+      return { ok: true, data: {
         mes, mes_ant: mesAnt,
         faturamento: {
           realizado:   fatRealMes,
@@ -326,13 +326,21 @@ module.exports = function (pool) {
           valor_risco: parseFloat(valRow.valor_risco||0),
         },
         top_produtos: abcTop,
-      }});
-    } catch(e) {
-      console.error('[dashboard/gerencial]', e.message);
-      res.status(500).json({ ok: false, erro: e.message });
-    }
+      }};
+    } catch(e) {throw e;}
   };
 
+  const carregarGerencial = async (req,res)=>{
+    try{
+      const data=piloto.habilitado
+        ? await piloto.consultar(Number(req.user.lojaId),db=>consultarGerencial(req,db,true))
+        : await consultarGerencial(req,pool);
+      return res.json(data);
+    }catch(e){
+      console.error('[dashboard/gerencial]',e.code||'falha_consulta');
+      return res.status(piloto.habilitado?503:500).json({ok:false,erro:'Não foi possível consultar os indicadores da unidade.'});
+    }
+  };
   r.get('/gerencial', carregarGerencial);
   r.get('/agente-gestor', autenticar(['admin','gestor']), carregarGerencial);
   r.get('/agente-financeiro', autenticar(['admin','financeiro','contabil']), carregarGerencial);
