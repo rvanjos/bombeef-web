@@ -128,7 +128,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);}
 }
 
 </style>
-<style>.bb-global-only[hidden]{display:none!important}</style></head>
+<style>.bb-global-only[hidden]{display:none!important}</style><style>.bb-identity-write[hidden]{display:none!important}</style></head>
 <body>
 <div class="ph" id="config-ph"><span style="font-size:20px">⚙️</span><h2>Configurações do Sistema</h2></div>
 <script>
@@ -231,7 +231,7 @@ if(window.self !== window.top){
     <div class="page" id="page-usuarios">
       <div class="pg-title">Usuários e permissões</div><p class="pg-sub">Use <strong>Editar perfil e permissões</strong> no cartão de cada pessoa. O perfil <strong>Gestor</strong> é o anterior; <strong>Gerente operacional</strong> é um perfil separado.</p>
       <div class="pg-sub">Gerencie quem tem acesso, funções operacionais e dados de contato. Documentos pessoais continuam restritos ao titular e ao administrador.</div><div class="card" id="email-status-usuarios">Consultando serviço de avisos…</div>
-      <div style="margin-bottom:14px"><button class="btn btn-p" onclick="abrirUsuario()">＋ Novo Usuário</button></div>
+      <div style="margin-bottom:14px"><button class="btn btn-p bb-identity-write" hidden onclick="abrirUsuario()">＋ Novo Usuário</button></div>
       <div class="card" style="padding:0;overflow:hidden">
         <table class="tbl" id="usuarios-tabela"><thead><tr><th>Nome / edição</th><th>Contato</th><th>Perfil</th><th>Status</th><th>Ações</th></tr></thead>
         <tbody id="tbody-usr"></tbody></table>
@@ -448,7 +448,8 @@ window.addEventListener('message',e=>{
   const el=document.getElementById('config-loja-ativa'),nome=e.data.usuario?.loja?.nome;
   el.hidden=!nome;el.textContent=nome?'Loja ativa: '+nome:'';
 });
-function podeAdministrarLojasGlobais(){try{const p=JSON.parse(atob(BB.api.token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return p.perfil==='admin'&&p.lojaCodigo==='valinhos';}catch(_){return false;}}
+let adminGlobalConfirmado=false;
+function podeAdministrarLojasGlobais(){return adminGlobalConfirmado;}
 function restringirLojasGlobais(){document.querySelectorAll('.bb-global-only').forEach(el=>{el.hidden=!podeAdministrarLojasGlobais();});}
 window.onBBReady = () => { restringirLojasGlobais();init(); };
 
@@ -458,6 +459,9 @@ async function init(){
   // Oculta aba Usuários para perfis que não são admin
   const meConf = await api.get('/auth/me');
   const perfilAtual = meConf?.data?.perfil || '';
+  adminGlobalConfirmado=meConf?.ok===true&&meConf.data?.admin_global===true;
+  restringirLojasGlobais();
+  document.querySelectorAll('.bb-identity-write').forEach(el=>el.hidden=!adminGlobalConfirmado);
   if (perfilAtual !== 'admin') {
     document.querySelectorAll('.admin-only').forEach(el => el.style.display='none');
     document.querySelectorAll('[onclick*="usuarios"]').forEach(el => el.style.display = 'none');
@@ -571,19 +575,11 @@ async function carregarUsuarios(){
   const tb = document.getElementById('tbody-usr');
   const perfis={admin:'Admin',gestor:'Gestor',gerente_operacional:'Gerente operacional',financeiro:'Financeiro',estoque:'Estoque',caixa:'Caixa'};
   tb.innerHTML = usuarios.map(u=>`<tr>
-    <td><b>${escLoja(u.nome)}</b><br><button class="btn btn-s usr-edit" onclick="abrirUsuario(${Number(u.id)})">Editar perfil e permissões</button></td>
+    <td><b>${escLoja(u.nome)}</b><br>${adminGlobalConfirmado&&!u.compartilhado?`<button class="btn btn-s usr-edit" onclick="abrirUsuario(${Number(u.id)})">Editar perfil e permissões</button>`:u.compartilhado?'<small>Identidade compartilhada</small>':''}</td>
     <td style="font-size:12px">${escLoja(u.email)}<br><small>${escLoja(u.telefone||'Sem telefone')} · ${escLoja(u.cargo||'Sem cargo')} · ${escLoja(u.departamento||'Sem setor')}</small><br><small>Avisos: ${escLoja(u.email_notificacoes||'não cadastrado')} · ${u.email_confirmado_em?'confirmado':'não confirmado'}</small><br><small>Último acesso: ${u.ultimo_login?escLoja(new Date(u.ultimo_login).toLocaleString('pt-BR')):'nunca'}</small></td>
     <td><span class="pill" style="background:#e8e0ff;color:#4a2080">${escLoja(perfis[u.perfil]||u.perfil)}</span></td>
     <td><span class="pill ${u.ativo?'pill-ok':'pill-off'}">${u.ativo?'Ativo':'Inativo'}</span></td>
-   <td>
-  <button class="act-btn" onclick="abrirUsuario(${u.id})">✏️</button>
-  ${
-    u.ativo
-      ? `<button class="act-btn" onclick="inativarUsr(${Number(u.id)})" style="color:var(--orange)">⏸</button>`
-      : `<button class="act-btn" onclick="reativarUsr(${u.id})" style="color:var(--green)">↩</button>`
-  }
-  <button class="act-btn" onclick="excluirUsr(${Number(u.id)})" style="color:var(--red-l)">🗑</button>
-</td>
+   <td>${adminGlobalConfirmado&&!u.compartilhado?`<button class="act-btn" onclick="abrirUsuario(${Number(u.id)})">✏️</button>${u.ativo?`<button class="act-btn" onclick="inativarUsr(${Number(u.id)})">⏸</button>`:`<button class="act-btn" onclick="reativarUsr(${Number(u.id)})">↩</button>`}`:'—'}</td>
   </tr>`).join('');
 }
 
@@ -623,6 +619,7 @@ async function excluirUsr(id){
 
 function abrirUsuario(id){
   const u = id ? usuarios.find(x=>x.id===id) : null;
+  if(!adminGlobalConfirmado||u?.compartilhado){toast('Alteração de identidade reservada à administração central.');return;}
   document.getElementById('usr-title').textContent = u?'Editar Usuário':'Novo Usuário';
   document.getElementById('u-id').value    = u?.id||'';
   document.getElementById('u-nome').value  = u?.nome||'';
