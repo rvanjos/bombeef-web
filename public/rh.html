@@ -327,6 +327,30 @@ main{padding:16px;background:#f8f6f3}
 .rd-tag{display:inline-block;border-radius:5px;padding:3px 6px;font-size:10px;font-weight:600}
 .rd-note{font-size:11px;color:var(--muted);margin:7px 0}
 @media(max-width:720px){.rd-resumo{grid-template-columns:repeat(2,minmax(0,1fr))}.rd-filtros>*{flex:1 1 140px}.rd-stats{gap:4px}.rd-stat{padding:6px}.rd-actions button{min-height:38px}.rd-recipients{min-width:460px}.rd-table-wrap{overflow-x:auto}}
+</style><style>
+.rd-doc-v2{padding:15px 17px;border-left:3px solid #8b0000}
+.rd-doc-v2 .rd-head{flex-wrap:nowrap}
+.rd-identidade{display:flex;align-items:flex-start;gap:12px;min-width:0;flex:1}
+.rd-file-icon{display:grid;place-items:center;flex:none;width:42px;height:48px;border:1px solid #ead8d3;background:#faf2ef;border-radius:9px;font-size:25px;color:#8b0000}
+.rd-ident-text{min-width:0;flex:1}
+.rd-tipo{font-size:10px;color:#776b62;letter-spacing:.045em;text-transform:uppercase;font-weight:600}
+.rd-doc-v2 .rd-title{font-size:19px;line-height:1.25;color:#302421;margin:4px 0 7px;overflow-wrap:anywhere}
+.rd-destino{font-size:13px;color:#342b27;font-weight:700;overflow-wrap:anywhere}
+.rd-destino span{font-size:10px;font-weight:600;color:#80544a;background:#f5eeeb;border-radius:4px;padding:3px 6px;margin-right:5px}
+.rd-doc-v2 .rd-meta{margin-top:5px;line-height:1.45}
+.rd-filename{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin-top:3px}
+.rd-doc-v2 .rd-actions{flex:none;justify-content:flex-end}
+.rd-doc-v2 .rd-open-file{background:#8b0000;color:white;border-color:#8b0000}
+.rd-receipt-line{display:flex;align-items:center;gap:20px;border-top:1px solid #eee8e3;padding-top:10px;margin-top:12px;flex-wrap:wrap}
+.rd-receipt-state{min-width:150px;max-width:240px;flex:1;font-size:11px;color:#594b42}
+.rd-receipt-state .rd-progress{height:5px;margin:6px 0 0}
+.rd-doc-v2 .rd-stats{display:flex;flex:1 1 360px;gap:7px;flex-wrap:wrap;margin:0}
+.rd-doc-v2 .rd-stat{padding:6px 9px;font-size:11px;border-radius:5px;flex:0 1 auto;min-width:0}
+.rd-doc-v2 .rd-stat strong{display:inline;font-size:14px}
+.rd-doc-v2 .rd-details{margin-top:9px;border-top:1px solid #eee8e3}
+.rd-doc-v2 .rd-details summary{padding:10px 2px;color:#8b0000}
+.rd-kpi{padding:9px 12px}.rd-kpi strong{font-size:20px;margin:3px 0}
+@media(max-width:720px){.rd-doc-v2{padding:12px}.rd-doc-v2 .rd-head{flex-wrap:wrap}.rd-doc-v2 .rd-title{font-size:17px}.rd-file-icon{width:32px;height:38px;font-size:20px}.rd-doc-v2 .rd-actions{width:100%;justify-content:flex-start}.rd-receipt-line{gap:10px}.rd-receipt-state{max-width:none;flex-basis:100%}.rd-doc-v2 .rd-stats{flex-basis:100%}.rd-doc-v2 .rd-stat{flex:1 1 90px}.rd-doc-v2 .rd-stat strong{display:block}}
 </style></head>
 <body>
 <script src="/js/api.js"></script>
@@ -2845,14 +2869,14 @@ function renderPainelDocumentos(){
   const func=val('docs-func-filtro'),status=val('docs-status-filtro'),tipo=val('docs-tipo-filtro'),comp=val('docs-comp-filtro'),busca=val('docs-busca').toLocaleLowerCase('pt-BR').trim();
   const e=textoDocumento;
   const tipos={holerite:'Holerite',aviso_ferias:'Aviso de férias',recibo_ferias:'Recibo de férias',atestado:'Atestado',advertencia:'Advertência',outro:'Comunicado / outro'};
-  const base=_docsDados.filter(d=>(!tipo||d.tipo===tipo)&&(!comp||String(d.competencia||'').slice(0,7)===comp)&&(!busca||[d.titulo,d.funcionario_nome,tipos[d.tipo]].join(' ').toLocaleLowerCase('pt-BR').includes(busca))).map(d=>({d,c:rdContar(d,func)})).filter(x=>!func||x.c.lista.length);
+  const base=_docsDados.filter(d=>(!tipo||d.tipo===tipo)&&(!comp||String(d.competencia||'').slice(0,7)===comp)&&(!busca||[d.titulo,d.arquivo_nome,d.funcionario_nome,tipos[d.tipo]].join(' ').toLocaleLowerCase('pt-BR').includes(busca))).map(d=>({d,c:rdContar(d,func)})).filter(x=>!func||x.c.lista.length);
   const ativos=base.filter(x=>x.d.status==='ativo'),arquivados=base.filter(x=>x.d.status==='arquivado');
   const sum=k=>ativos.reduce((n,x)=>n+x.c[k],0);
   const cards=[['ativos','Documentos ativos',ativos.length,'documentos'],['pendente','Não visualizados',sum('pendente'),'recebimentos'],['visualizado','Falta confirmar',sum('visualizado'),'recebimentos'],['confirmado','Confirmados',sum('confirmado'),'recebimentos'],['arquivado','Arquivados',arquivados.length,'documentos']];
   document.getElementById('docs-resumo').innerHTML=cards.map(([key,label,n,unit])=>'<button class="rd-kpi" type="button" aria-pressed="'+(status===key)+'" onclick="rdSelecionarStatus(\''+key+'\')"><small>'+label+'</small><strong>'+n+'</strong><small>'+unit+'</small></button>').join('');
   const itens=base.filter(x=>rdFiltrarStatus(x.d,x.c,status));
   if(status==='pendencias')itens.sort((a,b)=>(b.c.pendente+b.c.visualizado)-(a.c.pendente+a.c.visualizado));
-  document.getElementById('docs-contexto').textContent=itens.length+' documento(s) exibido(s). Os indicadores contam recebimentos por destinatário; documentos gerais consideram a equipe atual e os registros de acesso preservados.'+(_docsDados.length>=_docsLimite?' Limite: '+_docsLimite+' documentos mais recentes.':'');
+  document.getElementById('docs-contexto').textContent=itens.length+' documento(s) exibido(s). Indicadores por destinatário. Documentos gerais consideram a equipe atual e os registros históricos.'+(_docsDados.length>=_docsLimite?' Limite: '+_docsLimite+' documentos mais recentes.':'');
   const root=document.getElementById('docs-lista');
   if(!itens.length){root.innerHTML='<div class="empty">Nenhum documento encontrado para os filtros.</div>';return;}
   const rotulos={confirmado:'Confirmado',visualizado:'Visualizado · falta confirmar',ciente:'Visualizado · sem confirmação obrigatória',pendente:'Não visualizado'};
@@ -2865,10 +2889,14 @@ function renderPainelDocumentos(){
       const st=rdEstado(f,d);
       return '<tr><td><strong>'+e(f.nome||'Funcionário')+'</strong>'+(f.ativo===false?' <small>(inativo)</small>':'')+'</td><td><span class="rd-tag '+classes[st]+'">'+rotulos[st]+'</span></td><td>'+rdHorario(f.visualizado_em)+'</td><td>'+rdHorario(f.confirmado_em)+'</td><td>'+rdAcaoWhatsApp(d,f,st)+'</td></tr>';
     }).join('');
-    return '<article class="rd-doc"><div class="rd-head"><div><div class="rd-title">'+e(d.titulo)+'</div><div class="rd-meta">'+e(tipos[d.tipo]||d.tipo)+' · '+(d.abrangencia==='geral'?'Equipe da loja':e(d.funcionario_nome||'Individual'))+' · '+(d.competencia?'Competência '+e(String(d.competencia).replace(/^(\d{4})-(\d{2})$/,'$2/$1'))+' · ':'')+rdHorario(d.publicado_em)+' · '+(d.exige_confirmacao?'Confirmação obrigatória':'Sem confirmação obrigatória')+(d.status==='arquivado'?' · Arquivado':'')+'</div></div><div class="rd-actions"><button class="btn btn-gray btn-sm" onclick="abrirArquivoDocumento('+id+')">Visualizar arquivo</button>'+(d.status==='ativo'?'<button class="btn btn-gray btn-sm" onclick="arquivarDocumento('+id+')">Arquivar</button>':'')+'</div></div>'+
-      '<div class="rd-stats"><div class="rd-stat rd-ok"><strong>'+c.confirmado+'</strong>Confirmaram</div><div class="rd-stat rd-seen"><strong>'+visualizados+'</strong>Visualizaram sem confirmar'+(c.ciente?' · '+c.ciente+' sem exigência':'')+'</div><div class="rd-stat rd-wait"><strong>'+c.pendente+'</strong>Não visualizaram</div></div>'+
-      '<div class="rd-progress" role="img" aria-label="'+concluidos+' de '+total+' recebimentos concluídos"><span style="width:'+pct(c.confirmado)+'%;background:#4c9860"></span><span style="width:'+pct(visualizados)+'%;background:#6494c5"></span><span style="width:'+pct(c.pendente)+'%;background:#e3b36d"></span></div><div class="rd-note">'+concluidos+' de '+total+' concluídos · '+(c.pendente+c.visualizado)+' pendentes'+(d.status==='arquivado'?' (arquivo histórico)':'')+'</div>'+
-      '<details class="rd-details"><summary>Ver destinatários ('+total+')</summary>'+(rows?'<div class="rd-table-wrap"><table class="rd-recipients"><thead><tr><th>Funcionário</th><th>Situação</th><th>Visualizou em</th><th>Confirmou em</th><th>WhatsApp</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="rd-note">Nenhum destinatário identificado.</p>')+
+    const destino=d.abrangencia==='geral'?'Toda a equipe da loja':(d.funcionario_nome||'Funcionário não identificado');
+    const titulo=String(d.titulo||d.arquivo_nome||tipos[d.tipo]||'Documento sem título');
+    const competencia=d.competencia?String(d.competencia).replace(/^(\d{4})-(\d{2}).*$/,'$2/$1'):'—';
+    const pendentes=c.pendente+c.visualizado;
+    const situacao=!total?'Sem destinatários':pendentes?pendentes+' de '+total+' pendente(s)':'Recebimentos concluídos';
+    return '<article class="rd-doc rd-doc-v2"><div class="rd-head"><div class="rd-identidade"><span class="rd-file-icon" aria-hidden="true">▤</span><div class="rd-ident-text"><div class="rd-tipo">'+e(tipos[d.tipo]||d.tipo)+(d.status==='arquivado'?' · Arquivado':'')+'</div><h3 class="rd-title">'+e(titulo)+'</h3><div class="rd-destino"><span>'+(d.abrangencia==='geral'?'Geral':'Individual')+'</span> '+e(destino)+'</div><div class="rd-meta">Competência <strong>'+e(competencia)+'</strong> · Enviado em '+rdHorario(d.publicado_em)+(d.exige_confirmacao?' · Confirmação obrigatória':' · Sem confirmação obrigatória')+'</div>'+(d.arquivo_nome?'<div class="rd-filename" title="'+e(d.arquivo_nome)+'">Arquivo: '+e(d.arquivo_nome)+'</div>':'')+'</div></div><div class="rd-actions"><button class="btn btn-gray btn-sm rd-open-file" onclick="abrirArquivoDocumento('+id+')">Abrir documento</button>'+(d.status==='ativo'?'<button class="btn btn-gray btn-sm" onclick="arquivarDocumento('+id+')">Arquivar</button>':'')+'</div></div>'+
+      '<div class="rd-receipt-line"><div class="rd-receipt-state"><strong>'+situacao+'</strong><div class="rd-progress" role="img" aria-label="'+concluidos+' de '+total+' recebimentos concluídos"><span style="width:'+pct(concluidos)+'%;background:#4c9860"></span><span style="width:'+pct(c.visualizado)+'%;background:#6494c5"></span><span style="width:'+pct(c.pendente)+'%;background:#e3b36d"></span></div></div><div class="rd-stats"><div class="rd-stat rd-ok"><strong>'+c.confirmado+'</strong> confirmaram</div><div class="rd-stat rd-seen"><strong>'+c.visualizado+'</strong> falta confirmar</div><div class="rd-stat rd-wait"><strong>'+c.pendente+'</strong> não visualizaram</div>'+(c.ciente?'<div class="rd-stat rd-ok"><strong>'+c.ciente+'</strong> lidos sem exigência</div>':'')+'</div></div>'+
+      '<details class="rd-details"><summary>Acompanhar destinatários ('+total+')'+(pendentes?' · '+pendentes+' pendente(s)':'')+'</summary>'+(rows?'<div class="rd-table-wrap"><table class="rd-recipients"><thead><tr><th>Funcionário</th><th>Situação</th><th>Visualizou em</th><th>Confirmou em</th><th>WhatsApp</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="rd-note">Nenhum destinatário identificado.</p>')+
       (d.status==='ativo'&&c.pendente+c.visualizado>0?'<button class="btn btn-gray btn-sm" style="margin-top:10px" onclick="rdCopiarPendentes('+id+')">Copiar lembrete de pendências</button>':'')+'</details></article>';
   }).join('');
 }

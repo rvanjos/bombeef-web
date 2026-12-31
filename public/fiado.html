@@ -583,7 +583,7 @@ document.addEventListener('DOMContentLoaded',restaurarColunasFiado);
           style="display:flex;align-items:center;gap:5px">
           🖨️ Imprimir extrato
         </button>
-        <button class="btn btn-blue btn-sm" onclick="compartilharExtrato()"
+        <button data-wa-cobrar hidden class="btn btn-green btn-sm" onclick="abrirCobrancaWhatsApp(window._extratoClienteId)">WhatsApp · cobrar saldo</button><button class="btn btn-blue btn-sm" onclick="compartilharExtrato()"
           style="display:flex;align-items:center;gap:5px">
           📤 Copiar para WhatsApp
         </button>
@@ -592,6 +592,14 @@ document.addEventListener('DOMContentLoaded',restaurarColunasFiado);
   </div>
 </div>
 
+<dialog id="wa-fiado" style="border:0;border-radius:14px;width:min(510px,94vw);max-height:92vh;overflow:auto;padding:20px;margin:auto;box-shadow:0 20px 60px #0004">
+<h2 style="font-size:19px;color:#166534;margin:0">Cobrança pelo WhatsApp</h2>
+<p style="font-size:12px;color:var(--muted);margin:10px 0">Confira o destinatário e o saldo. O envio é manual.</p>
+<div id="wa-fiado-erro" role="status" style="font-size:13px;color:var(--muted)"></div>
+<div id="wa-fiado-preview" hidden><div style="background:#f5f5f1;border-radius:9px;padding:12px;margin:8px 0"><strong id="wa-fiado-nome"></strong><div id="wa-fiado-tel"></div><small id="wa-fiado-loja"></small><div style="font-size:11px;margin-top:9px">Saldo total em aberto</div><strong id="wa-fiado-saldo" style="font-size:25px;color:#8b0000"></strong><div id="wa-fiado-antigos" style="font-size:12px"></div><small id="wa-fiado-data"></small></div>
+<label for="wa-fiado-msg">Mensagem preparada</label><textarea id="wa-fiado-msg" readonly rows="8" style="display:block;width:100%;box-sizing:border-box;resize:vertical;padding:10px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:13px;margin:5px 0"></textarea><small>Esta ação não altera o saldo nem comprova envio. Confira o número cadastrado.</small></div>
+<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-gray btn-sm" onclick="document.getElementById('wa-fiado').close()">Fechar</button><button class="btn btn-gray btn-sm" onclick="abrirCobrancaWhatsApp(_waClienteId)">Atualizar saldo</button><a id="wa-fiado-link" hidden class="btn btn-green" target="_blank" rel="noopener noreferrer" style="text-decoration:none" onclick="return validarCobrancaWhatsApp()">Abrir WhatsApp</a></div></dialog>
+<style>#wa-fiado::backdrop{background:#0008}#wa-fiado [hidden],[data-wa-cobrar][hidden]{display:none!important}</style>
 <!-- Modal: Detalhe do cliente -->
 <div class="mbg" id="m-detalhe">
   <div class="md md-xl" style="max-height:96vh">
@@ -601,7 +609,7 @@ document.addEventListener('DOMContentLoaded',restaurarColunasFiado);
     </div>
     <div class="mdf">
       <button class="btn btn-gray" onclick="fecharModal('m-detalhe')">Fechar</button>
-      <button class="btn btn-red" onclick="abrirNovaVendaCliente()">＋ Nova Venda</button>
+      <button data-wa-cobrar hidden class="btn btn-green" onclick="abrirCobrancaWhatsApp(_clienteDetalhe?.id)">WhatsApp · cobrar saldo</button><button class="btn btn-red" onclick="abrirNovaVendaCliente()">＋ Nova Venda</button>
       <button class="btn btn-green" onclick="abrirPagamentoCliente()">💵 Pagamento</button>
     </div>
   </div>
@@ -697,7 +705,7 @@ window.onBBReady = async () => {
   adicionarItemVenda();
 };
 
-let _podeCorrigirPagamento=false;
+let _podeCorrigirPagamento=false,_podeCobrarWhatsApp=false;
 function botaoCorrigirPagamento(id){if(_pagamentos.find(p=>Number(p.id)===Number(id))?.requisicao?.tipo==='quitacao_negociada')return '<small>Quitação negociada</small>';return _podeCorrigirPagamento?`<button type="button" class="btn btn-gray btn-sm" style="margin:5px 0" onclick="BBFiadoCorrecao.abrir(${Number(id)})">Corrigir pagamento</button>`:'';}
 async function atualizarAposCorrecaoPagamento(clienteId){
   await carregarTudo();
@@ -718,6 +726,8 @@ async function carregarTudo() {
     api.get('/api/fiado/permissoes'),
   ]);
   _podeCorrigirPagamento=!!ra?.data?.corrigir_pagamentos;
+  _podeCobrarWhatsApp=ra?.ok===true&&ra?.data?.cobrar_whatsapp===true;
+  document.querySelectorAll('[data-wa-cobrar]').forEach(el=>el.hidden=!_podeCobrarWhatsApp);
   document.getElementById('ext-negociar').hidden=!ra?.data?.simular_cobranca;
   if (rc.ok) _clientes = rc.data;
   if (rv.ok) _vendas   = rv.data;
@@ -765,6 +775,43 @@ function showTab(tab, btn) {
 }
 
 // ── Tabela principal de clientes ────────────────────────────────────────────
+let _waClienteId=null,_waSeq=0,_waConsultado=0;
+function botaoCobrarWhatsApp(c){
+ const id=Number(c.id);
+ return _podeCobrarWhatsApp&&c.tipo_cliente!=='funcionario'&&Number(c.saldo_aberto)>0&&Number.isSafeInteger(id)&&id>0?'<button class="btn btn-green btn-sm" onclick="abrirCobrancaWhatsApp('+id+')" title="Preparar cobrança manual">WhatsApp</button>':'';
+}
+function limparCobrancaWhatsApp(){
+ const link=document.getElementById('wa-fiado-link');link.hidden=true;link.removeAttribute('href');
+ document.getElementById('wa-fiado-preview').hidden=true;_waConsultado=0;
+}
+function validarCobrancaWhatsApp(){
+ if(!_podeCobrarWhatsApp||!_waConsultado||Date.now()-_waConsultado>120000){
+ limparCobrancaWhatsApp();document.getElementById('wa-fiado-erro').textContent='Atualize o saldo antes de abrir o WhatsApp.';return false;
+ }return true;
+}
+async function abrirCobrancaWhatsApp(id){
+ id=Number(id);if(!_podeCobrarWhatsApp||!Number.isSafeInteger(id)||id<=0)return;
+ const el=k=>document.getElementById('wa-fiado-'+k),dialog=document.getElementById('wa-fiado'),seq=++_waSeq;
+ _waClienteId=id;limparCobrancaWhatsApp();el('erro').textContent='Consultando saldo atualizado...';
+ if(!dialog.open)dialog.showModal();
+ try{
+ const r=await api.get('/api/fiado/clientes/'+id+'/cobranca-whatsapp');
+ if(seq!==_waSeq||!dialog.open)return;
+ if(!r?.ok)throw Error(r?.erro||'Não foi possível consultar a cobrança.');
+ const d=r.data;
+ if(Number(d.cliente_id)!==id||!Number.isFinite(d.saldo)||d.saldo<=0||typeof d.url!=='string'||!/^https:\/\/wa\.me\/55\d{10,11}\?text=[A-Za-z0-9%!'()*_.~-]+$/.test(d.url))throw Error('Dados de cobrança inválidos.');
+ el('nome').textContent=d.nome;el('tel').textContent='+'+d.numero;el('loja').textContent=d.loja;
+ el('saldo').textContent=fmt.brl(d.saldo);el('antigos').textContent=d.saldo_mais_30_dias>0?'Compras há mais de 30 dias: '+fmt.brl(d.saldo_mais_30_dias):d.compras+' compra(s) em aberto';
+ el('data').textContent='Consultado em '+new Date(d.consultado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
+ el('msg').value=d.mensagem;el('link').href=d.url;el('link').hidden=false;el('preview').hidden=false;el('erro').textContent='';_waConsultado=Date.now();
+ }catch(e){if(seq===_waSeq&&dialog.open){limparCobrancaWhatsApp();el('erro').textContent=e.message||'Não foi possível consultar a cobrança.';}}
+}
+document.getElementById('wa-fiado').addEventListener('close',()=>{++_waSeq;limparCobrancaWhatsApp();document.getElementById('wa-fiado-msg').value='';_waClienteId=null;});
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent)return;
+ if(e.data?.type==='bb_data_changed'&&document.getElementById('wa-fiado').open){++_waSeq;limparCobrancaWhatsApp();document.getElementById('wa-fiado-erro').textContent='Os dados podem ter mudado. Atualize o saldo.';}
+});
+
 function renderTabelaClientes() {
   const q  = (document.getElementById('busca-painel').value||'').toLowerCase();
   const tp = document.getElementById('flt-tipo').value;
@@ -798,7 +845,7 @@ function renderTabelaClientes() {
       <td style="font-size:11px;color:var(--muted)">${c.ultimo_pagamento?c.ultimo_pagamento.slice(0,10).split('-').reverse().join('/'):'—'}</td>
       <td>${badgeSaldo}${Number(c.saldo_mais_30_dias)>0?`<br><small class="badge badge-laranja">${Number(c.dias_em_aberto)} dias · ${fmt.brl(Number(c.saldo_mais_30_dias))}</small>`:""}${Number(c.credito_saldo||0)>0?`<br><small style="color:var(--green)">Crédito: ${fmt.brl(Number(c.credito_saldo))}</small>`:""}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-gray btn-sm" onclick="verExtratoCli(${c.id})" title="Ver extrato">Extrato</button>
+        ${botaoCobrarWhatsApp(c)}<button class="btn btn-gray btn-sm" onclick="verExtratoCli(${c.id})" title="Ver extrato">Extrato</button>
         <button class="btn btn-gray btn-sm" onclick="abrirDetalhe(${c.id})" title="Ver detalhes">👁</button>
         <button class="btn btn-gray btn-sm" onclick="abrirNovaVendaCliente(${c.id})" title="Nova venda">＋</button>
         <button class="btn btn-gray btn-sm" onclick="abrirPagamentoCliente(${c.id})" title="Pagamento">💵</button>
@@ -817,7 +864,7 @@ function renderListaClientes() {
     (!q || c.nome.toLowerCase().includes(q) || (c.telefone||'').includes(q))
   );
   document.getElementById('lista-clientes').innerHTML = lista.map(c => `
-    <div class="venda-card" style="display:flex;align-items:center;gap:12px">
+    <div class="venda-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <div style="flex:1">
         <div style="font-weight:700;font-size:13px">${c.nome}</div>
         <div style="font-size:11px;color:var(--muted)">${c.telefone||'—'} · ${c.tipo_cliente==='socio'?'🤝 Sócio':c.tipo_cliente==='especial'?`⭐ Especial (${c.desconto_pct||0}% desc)`:'👤 Normal'} · ${c.status==='ativo'?'✅ Ativo':'❌ Inativo'}</div>
@@ -826,7 +873,7 @@ function renderListaClientes() {
         <div style="font-size:10px;color:var(--muted)">Saldo Aberto</div>
         <div class="mono" style="font-size:15px;font-weight:700;color:${parseFloat(c.saldo_aberto||0)>0?'var(--red-l)':'var(--green)'}">${fmt.brl(parseFloat(c.saldo_aberto||0))}</div>
       </div>
-      <div style="display:flex;gap:4px">
+      <div style="display:flex;gap:4px;flex-wrap:wrap">${botaoCobrarWhatsApp(c)}
         <button class="btn btn-gray btn-sm" onclick="verExtratoCli(${c.id})">📋 Extrato</button>
         <button class="btn btn-gray btn-sm" onclick="abrirDetalhe(${c.id})">👁 Detalhe</button>
         <button class="btn btn-gray btn-sm" onclick="editarCliente(${c.id})">✏️</button>

@@ -299,15 +299,15 @@ module.exports = function(pool, app) {
           COALESCE(antigo.saldo,0) AS saldo_mais_30_dias,
           antigo.dias AS dias_em_aberto,
           COALESCE((SELECT SUM(v.saldo_restante) FROM vendas_fiado v
-            WHERE v.cliente_id=c.id AND v.status IN('aberto','parcial')),0) AS saldo_aberto,
+            WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id AND v.status IN('aberto','parcial')),0) AS saldo_aberto,
           COALESCE((SELECT SUM(v.total_final) FROM vendas_fiado v
-            WHERE v.cliente_id=c.id AND EXTRACT(MONTH FROM v.data_compra)=EXTRACT(MONTH FROM NOW())
+            WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id AND EXTRACT(MONTH FROM v.data_compra)=EXTRACT(MONTH FROM NOW())
             AND EXTRACT(YEAR FROM v.data_compra)=EXTRACT(YEAR FROM NOW())
             AND v.status NOT IN('cancelado','reprovado')),0) AS comprado_mes,
-          (SELECT MAX(p.data_pagamento) FROM pagamentos_fiado p WHERE p.cliente_id=c.id) AS ultimo_pagamento,
-          (SELECT MAX(v.data_compra) FROM vendas_fiado v WHERE v.cliente_id=c.id
+          (SELECT MAX(p.data_pagamento) FROM pagamentos_fiado p WHERE p.cliente_id=c.id AND p.loja_id=c.loja_id) AS ultimo_pagamento,
+          (SELECT MAX(v.data_compra) FROM vendas_fiado v WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id
             AND v.status NOT IN('cancelado','reprovado')) AS ultima_compra,
-          (SELECT COUNT(*) FROM vendas_fiado v WHERE v.cliente_id=c.id
+          (SELECT COUNT(*) FROM vendas_fiado v WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id
             AND v.status='aguardando') AS vendas_pendentes
         FROM clientes_fiado c
         LEFT JOIN LATERAL (
@@ -325,17 +325,44 @@ module.exports = function(pool, app) {
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
   });
 
+  // Somente prepara mensagem, sem envio, lançamento de pagamento ou alteração de saldo.
+  r.get('/clientes/:id/cobranca-whatsapp',async(req,res)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    const {podeCobrarFiado,prepararCobrancaFiado}=require('../lib/comunicacao-whatsapp');
+    if(!podeCobrarFiado(req.user))return res.status(403).json({ok:false,erro:'Sem permissão para preparar cobranças nesta loja.'});
+    const id=Number(req.params.id),loja=Number(req.user.lojaId);
+    if(!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(loja)||loja<=0)return res.status(400).json({ok:false,erro:'Cliente ou unidade inválida.'});
+    try{
+      const {rows:[c]}=await pool.query(`
+        SELECT c.id,c.nome,c.telefone,l.nome AS loja_nome,
+          COALESCE(SUM(v.saldo_restante),0) AS saldo,
+          COALESCE(SUM(v.saldo_restante) FILTER(WHERE v.data_compra < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date-30),0) AS saldo_mais_30_dias,
+          COUNT(v.id)::int AS compras
+        FROM clientes_fiado c JOIN lojas l ON l.id=c.loja_id
+        LEFT JOIN vendas_fiado v ON v.cliente_id=c.id AND v.loja_id=c.loja_id
+          AND v.status IN ('aberto','parcial') AND v.saldo_restante>0
+        WHERE c.id=$1 AND c.loja_id=$2 AND c.tipo_cliente<>'funcionario'
+        GROUP BY c.id,c.nome,c.telefone,l.nome`,[id,loja]);
+      if(!c)return res.status(404).json({ok:false,erro:'Cliente não encontrado nesta loja.'});
+      const saldo=centavos(c.saldo);
+      if(!Number.isSafeInteger(saldo)||saldo<=0)return res.status(409).json({ok:false,erro:'Cliente sem saldo em aberto para cobrança.'});
+      const envio=prepararCobrancaFiado({telefone:c.telefone,nome:c.nome,loja:c.loja_nome,saldoCentavos:saldo});
+      if(!envio)return res.status(422).json({ok:false,erro:'Confira o telefone brasileiro cadastrado e os dados do cliente.'});
+      return res.json({ok:true,data:{cliente_id:id,nome:c.nome,loja:c.loja_nome,saldo:saldo/100,saldo_mais_30_dias:Number(c.saldo_mais_30_dias),compras:Number(c.compras),consultado_em:new Date().toISOString(),...envio}});
+    }catch(e){console.error('[fiado/cobranca-whatsapp]',e.code||'falha');return res.status(500).json({ok:false,erro:'Não foi possível consultar o saldo atualizado.'});}
+  });
+
   r.get('/clientes/:id', async (req, res) => {
     try {
       const { rows } = await pool.query(`
         SELECT c.*,
           COALESCE((SELECT SUM(v.saldo_restante) FROM vendas_fiado v
-            WHERE v.cliente_id=c.id AND v.status IN('aberto','parcial')),0) AS saldo_aberto,
+            WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id AND v.status IN('aberto','parcial')),0) AS saldo_aberto,
           COALESCE((SELECT SUM(v.total_final) FROM vendas_fiado v
-            WHERE v.cliente_id=c.id AND v.status NOT IN('cancelado','reprovado')),0) AS total_comprado,
-          COALESCE((SELECT SUM(p.valor_pago) FROM pagamentos_fiado p WHERE p.cliente_id=c.id),0) AS total_pago
-        FROM clientes_fiado c WHERE c.id=$1 AND c.tipo_cliente <> 'funcionario'
-      `, [parseInt(req.params.id)]);
+            WHERE v.cliente_id=c.id AND v.loja_id=c.loja_id AND v.status NOT IN('cancelado','reprovado')),0) AS total_comprado,
+          COALESCE((SELECT SUM(p.valor_pago) FROM pagamentos_fiado p WHERE p.cliente_id=c.id AND p.loja_id=c.loja_id),0) AS total_pago
+        FROM clientes_fiado c WHERE c.id=$1 AND c.loja_id=$2 AND c.tipo_cliente <> 'funcionario'
+      `, [parseInt(req.params.id),req.user.lojaId]);
       if (!rows.length) return res.status(404).json({ ok:false, erro:'Cliente não encontrado' });
       res.json({ ok:true, data:rows[0] });
     } catch(e) { res.status(500).json({ ok:false, erro:e.message }); }
@@ -347,9 +374,9 @@ module.exports = function(pool, app) {
     if (tipo_cliente === 'funcionario') return res.status(409).json({ ok:false, erro:'Funcionários devem ser cadastrados e movimentados no módulo Retiradas.' });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO clientes_fiado(nome,telefone,tipo_cliente,desconto_pct,limite_credito,status,observacoes)
-         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [nome.trim(), telefone||null, tipo_cliente, desconto_pct||0, limite_credito||null, status, observacoes||null]
+        `INSERT INTO clientes_fiado(nome,telefone,tipo_cliente,desconto_pct,limite_credito,status,observacoes,loja_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [nome.trim(), telefone||null, tipo_cliente, desconto_pct||0, limite_credito||null, status, observacoes||null,req.user.lojaId]
       );
       await log(rows[0].id, 'cadastro_criado', `Cliente "${nome}" cadastrado`, req.user?.nome);
       res.json({ ok:true, data:rows[0] });
@@ -362,8 +389,8 @@ module.exports = function(pool, app) {
       const { rows } = await pool.query(
         `UPDATE clientes_fiado SET nome=$1,telefone=$2,tipo_cliente=$3,desconto_pct=$4,
          limite_credito=$5,status=$6,observacoes=$7,updated_at=NOW()
-         WHERE id=$8 RETURNING *`,
-        [nome, telefone||null, tipo_cliente, desconto_pct||0, limite_credito||null, status, observacoes||null, parseInt(req.params.id)]
+         WHERE id=$8 AND loja_id=$9 AND tipo_cliente<>'funcionario' RETURNING *`,
+        [nome, telefone||null, tipo_cliente, desconto_pct||0, limite_credito||null, status, observacoes||null, parseInt(req.params.id),req.user.lojaId]
       );
       if (!rows.length) return res.status(404).json({ ok:false, erro:'Não encontrado' });
       await log(rows[0].id, 'cliente_editado', `Dados do cliente atualizados`, req.user?.nome);
@@ -708,7 +735,7 @@ module.exports = function(pool, app) {
       res.json({ok:true,data:rows});
     }catch(e){res.status(500).json({ok:false,erro:'Não foi possível consultar as compras abertas.'});}
   });
-  r.get('/permissoes', (req,res)=>res.json({ok:true,data:{simular_cobranca:req.user?.perfil==='admin',corrigir_pagamentos:correcaoPagamento.podeCorrigir(req.user)}}));
+  r.get('/permissoes', (req,res)=>res.json({ok:true,data:{simular_cobranca:req.user?.perfil==='admin',cobrar_whatsapp:require('../lib/comunicacao-whatsapp').podeCobrarFiado(req.user),corrigir_pagamentos:correcaoPagamento.podeCorrigir(req.user)}}));
   const exigirCorrecao=(req,res,next)=>correcaoPagamento.podeCorrigir(req.user)?next():res.status(403).json({ok:false,erro:'A correção exige administrador ou gerente com permissão específica.'});
   r.get('/pagamentos/:id/correcao',exigirCorrecao,async(req,res)=>{
     try{
