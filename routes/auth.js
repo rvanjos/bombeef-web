@@ -18,7 +18,7 @@ const express  = require('express');
 const bcrypt   = require('bcryptjs');
 const jwt      = require('jsonwebtoken');
 const autenticar = require('../middleware/auth');
-const { exigirAdminGlobal } = require('../lib/admin-global');
+const { exigirAdminGlobal, possuiAdminGlobal } = require('../lib/admin-global');
 const { verificarToken } = require('../lib/auth-token');
 const { alterarSenha, abrirSessaoAutenticada } = require('../lib/auth-password');
 const {executarComoSistema}=require('../lib/tenant-context');
@@ -41,7 +41,8 @@ module.exports = function (pool) {
     if(req.user.lojaCodigo!=='valinhos')return res.status(403).json({ok:false,erro:'Administração global disponível somente na matriz.'});
     next();
   });
-  r.use('/usuarios', autenticar('admin'), exigirAdminGlobal(pool));
+  // Consulta local por vínculo; mutações de identidade continuam sob controle central.
+  r.use('/usuarios', autenticar('admin'), (req,res,next)=>req.method==='GET'&&req.path==='/'?next():exigirAdminGlobal(pool)(req,res,next));
   // Contenção: alterações de identidade compartilhada exigem processo global próprio.
   // O cadastro novo continua vinculado apenas à unidade ativa.
   r.use('/usuarios/:id', async(req,res,next)=>{
@@ -260,6 +261,7 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
           nome:   usuario.nome,
           email:  usuario.email,
           perfil: loja.perfil,
+          admin_global: loja.perfil==='admin'&&loja.loja_codigo==='valinhos'&&await possuiAdminGlobal(pool,usuario.id),
           loja: contextoLojaPublico(loja),
           em_homologacao: require('../lib/multiloja-homologacao').lojaEmHomologacao(loja.loja_codigo),
           lojas: lojasDisponiveis.map(contextoLojaPublico),
@@ -288,6 +290,7 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
         data: {
           ...rows[0],
           perfil: lojaAtual?.perfil || rows[0].perfil,
+          admin_global: lojaAtual.perfil==='admin'&&lojaAtual.loja_codigo==='valinhos'&&await possuiAdminGlobal(pool,req.user.id),
           loja: contextoLojaPublico(lojaAtual),
           em_homologacao: require('../lib/multiloja-homologacao').lojaEmHomologacao(lojaAtual.loja_codigo),
           lojas: lojas.map(contextoLojaPublico),
@@ -682,7 +685,7 @@ r.delete('/usuarios/:id', autenticar('admin'), async (req, res) => {
 });
 
 // ── DELETE /usuarios/:id/permanente → excluir definitivamente ──────────────
-r.delete('/usuarios/:id/permanente', autenticar('admin'), async (req, res) => {
+r.delete('/usuarios/:id/permanente', autenticar('admin'), (req,res)=>res.status(409).json({ok:false,erro:'Exclusão definitiva suspensa durante homologação multi-loja. Inative o usuário para preservar o histórico.'}), async (req, res) => {
   const client = await pool.connect();
 
   try {
@@ -696,8 +699,8 @@ r.delete('/usuarios/:id/permanente', autenticar('admin'), async (req, res) => {
 
     // desvincula referências conhecidas
     await client.query(
-      `UPDATE funcionarios SET usuario_id = NULL WHERE usuario_id = $1`,
-      [id]
+      `UPDATE funcionarios SET usuario_id = NULL WHERE usuario_id = $1 AND loja_id=$2`,
+      [id,req.user.lojaId]
     );
 
     await client.query(
