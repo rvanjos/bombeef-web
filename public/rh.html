@@ -301,6 +301,32 @@ main{padding:16px;background:#f8f6f3}
 #ja-previa summary{cursor:pointer;font-weight:700}
 @media(max-width:1100px){#ja-editor.ja-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.rh-nav-grupo>div{grid-template-columns:repeat(2,minmax(0,1fr))}.rh-nav-area,.rh-nav-grupo .tab{min-height:44px}.ja-day{grid-template-columns:minmax(0,1fr) 70px}.ja-day .ja-day-label{grid-column:auto}.ja-day .ja-day-label:last-child{grid-column:1/-1}.ja-form{grid-template-columns:1fr!important}.ja-card-body{padding:10px}}
+</style><style>
+.rd-resumo{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-bottom:12px}
+.rd-kpi{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;text-align:left;cursor:pointer;font:inherit;min-width:0}
+.rd-kpi small{display:block;font-size:10px;color:var(--muted);line-height:1.4}
+.rd-kpi strong{display:block;font-size:23px;margin:5px 0;color:#43352e}
+.rd-kpi[aria-pressed=true]{border-color:#8b0000;box-shadow:inset 0 0 0 1px #8b0000}
+.rd-filtros{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px}
+.rd-filtros input,.rd-filtros select{padding:8px;min-width:0;max-width:100%;border:1px solid var(--border);border-radius:7px;background:#fff;font:inherit;font-size:12px}
+.rd-filtros input[type=search]{flex:1;min-width:140px}
+.rd-contexto{font-size:11px;color:var(--muted);padding:9px 2px}
+.rd-doc{background:#fff;border:1px solid var(--border);border-radius:11px;padding:13px;margin-bottom:9px}
+.rd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.rd-title{font-size:14px;font-weight:700;overflow-wrap:anywhere}.rd-meta{color:var(--muted);font-size:11px;line-height:1.6;margin:3px 0}
+.rd-actions{display:flex;gap:6px;flex-wrap:wrap}
+.rd-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.rd-stat{padding:8px 10px;border-radius:7px;background:#f8f6f3;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.rd-stat strong{display:block;font-size:19px}.rd-ok{color:#166534;background:#edf7ef}.rd-seen{color:#1d4e89;background:#edf4fb}.rd-wait{color:#92520a;background:#fff5e6}
+.rd-progress{display:flex;overflow:hidden;height:7px;background:#e9e3dc;border-radius:8px;margin:7px 0}
+.rd-progress span{display:block;height:100%}
+.rd-details summary{cursor:pointer;font-size:12px;font-weight:600;padding:9px 0}
+.rd-recipients{width:100%;border-collapse:collapse;font-size:12px}
+.rd-recipients th,.rd-recipients td{padding:8px;text-align:left;border-bottom:1px solid #eee9e3;vertical-align:top}
+.rd-recipients th{font-size:10px;color:var(--muted)}
+.rd-tag{display:inline-block;border-radius:5px;padding:3px 6px;font-size:10px;font-weight:600}
+.rd-note{font-size:11px;color:var(--muted);margin:7px 0}
+@media(max-width:720px){.rd-resumo{grid-template-columns:repeat(2,minmax(0,1fr))}.rd-filtros>*{flex:1 1 140px}.rd-stats{gap:4px}.rd-stat{padding:6px}.rd-actions button{min-height:38px}.rd-recipients{min-width:460px}.rd-table-wrap{overflow-x:auto}}
 </style></head>
 <body>
 <script src="/js/api.js"></script>
@@ -669,19 +695,19 @@ main{padding:16px;background:#f8f6f3}
       <button id="docs-btn-novo" class="btn btn-red" onclick="abrirNovoDocumento()" style="display:none">＋ Enviar documento</button>
     </div>
 
-    <div id="docs-gestao-filtros" style="display:none;background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <select id="docs-func-filtro" onchange="carregarDocumentos()" style="min-width:240px;padding:8px;border:1px solid var(--border);border-radius:7px">
-          <option value="">Todos os funcionários</option>
+    <div id="docs-gestao-filtros" style="display:none">
+      <div id="docs-resumo" class="rd-resumo" aria-live="polite"></div>
+      <div class="rd-filtros">
+        <input id="docs-busca" type="search" placeholder="Buscar documento..." aria-label="Buscar documento" oninput="renderDocumentos()">
+        <select id="docs-func-filtro" aria-label="Funcionário" onchange="renderDocumentos()"><option value="">Todos os funcionários</option></select>
+        <select id="docs-status-filtro" aria-label="Situação" onchange="renderDocumentos()">
+          <option value="ativos">Documentos ativos</option><option value="pendencias">Com pendências</option><option value="pendente">Não visualizados</option><option value="visualizado">Falta confirmar</option><option value="confirmado">Com confirmações</option><option value="concluido">Concluídos</option><option value="arquivado">Arquivados</option>
         </select>
-        <select id="docs-status-filtro" onchange="renderDocumentos()" style="padding:8px;border:1px solid var(--border);border-radius:7px">
-          <option value="">Todos os status</option>
-          <option value="pendente">Pendentes</option>
-          <option value="visualizado">Visualizados</option>
-          <option value="geral">Gerais (visão de todos)</option>
-          <option value="confirmado">Confirmados</option>
-        </select>
+        <select id="docs-tipo-filtro" aria-label="Tipo de documento" onchange="renderDocumentos()"><option value="">Todos os tipos</option><option value="holerite">Holerite</option><option value="aviso_ferias">Aviso de férias</option><option value="recibo_ferias">Recibo de férias</option><option value="atestado">Atestado</option><option value="advertencia">Advertência</option><option value="outro">Outro</option></select>
+        <input id="docs-comp-filtro" type="month" aria-label="Competência" onchange="renderDocumentos()">
+        <button class="btn btn-gray btn-sm" onclick="carregarDocumentos()">Atualizar</button>
       </div>
+      <div id="docs-contexto" class="rd-contexto"></div>
     </div>
 
     <div id="docs-lista"><div class="loading">Carregando...</div></div>
@@ -2699,6 +2725,7 @@ function abrirAjustePonto(id){document.getElementById('aj-id').value=id||'';if(i
 async function salvarAjustePonto(){const id=document.getElementById('aj-id').value,fi=document.getElementById('aj-func').value,dt=document.getElementById('aj-data').value;if(!fi||!dt){toast('Selecione funcionário e data');return;}const tS=(t,d)=>t?`${d}T${t}:00`:null,body={funcionario_id:fi,data_ref:dt,entrada:tS(document.getElementById('aj-entrada').value,dt),saida_intervalo:tS(document.getElementById('aj-saidaint').value,dt),retorno_intervalo:tS(document.getElementById('aj-retorno').value,dt),saida:tS(document.getElementById('aj-saida').value,dt),justificativa:document.getElementById('aj-just').value,status:document.getElementById('aj-status').value};const d=id?await put(`/api/ponto/registros/${id}`,body):await post('/api/ponto/registros',body);if(!d.ok){toast('❌ '+d.erro);return;}toast('✅ Ponto ajustado!');document.getElementById('m-ponto-ajuste').classList.remove('open');carregarPonto();}
 let _docsDados=[];
 let _docsIniciado=false;
+let _docsCarga=0,_docsLimite=500;
 
 async function atualizarBadgeDocumentos(){
   const d=await get('/api/rh/documentos/pendentes/count');
@@ -2723,19 +2750,19 @@ async function inicializarDocumentosRH(){
 
 async function carregarDocumentos(){
   const gestao=_perfil==='admin';
-  let url='/api/rh/documentos';
-  if(gestao){
-    const id=document.getElementById('docs-func-filtro')?.value;
-    if(id)url+='?funcionario_id='+encodeURIComponent(id);
-  }
+  const carga=++_docsCarga;
+  const url='/api/rh/documentos'+(gestao?'?painel=1':'');
   const d=await get(url);
+  if(carga!==_docsCarga)return;
   if(!d.ok){
     const msg=d.erro==='Usuário não vinculado a funcionário'
       ? 'Seu login ainda não está vinculado ao seu cadastro de funcionário. Solicite ao administrador a vinculação do usuário ou confira se o e-mail do login é o mesmo do cadastro.'
       : (d.erro||'Erro ao carregar documentos');
-    document.getElementById('docs-lista').innerHTML='<div class="empty">⚠️ '+msg+'</div>';return;
+    _docsDados=[];document.getElementById('docs-resumo').replaceChildren();document.getElementById('docs-contexto').textContent='';
+    document.getElementById('docs-lista').innerHTML='<div class="empty">⚠️ '+textoDocumento(msg)+'</div>';return;
   }
-  _docsDados=d.data||[];
+  _docsDados=d.data||[];_docsLimite=Number(d.limite)||500;
+  if(gestao){const sel=document.getElementById('docs-func-filtro'),valor=sel.value;const nomes=new Map();for(const op of sel.options){if(op.value)nomes.set(op.value,op.textContent);}for(const doc of _docsDados)for(const f of doc.destinatarios||[]){nomes.set(String(f.id),f.nome+(f.ativo===false?' (inativo)':''));}sel.replaceChildren(new Option('Todos os funcionários',''),...[...nomes].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')).map(([id,nome])=>new Option(nome,id)));sel.value=valor;}
   renderDocumentos();
   atualizarBadgeDocumentos();
 }
@@ -2744,6 +2771,7 @@ function textoDocumento(v){return String(v??'').replace(/&/g,'&amp;').replace(/<
 
 function renderDocumentos(){
   const gestao=_perfil==='admin';
+  if(gestao){renderPainelDocumentos();return;}
   const filtro=gestao?(document.getElementById('docs-status-filtro')?.value||''):'';
   const itens=filtro?_docsDados.filter(x=>x.recebimento_status===filtro):_docsDados;
   const el=document.getElementById('docs-lista');
@@ -2777,6 +2805,72 @@ function renderDocumentos(){
       (!gestao&&d.exige_confirmacao&&!d.confirmado_em?'<div style="font-size:10px;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;border-radius:7px;padding:7px 8px;margin-top:9px">'+(d.visualizado_em?'Você já visualizou o documento. Confirme o recebimento quando estiver pronto.':'Abra o documento primeiro para liberar a confirmação de recebimento.')+' A confirmação não significa concordância com valores ou quitação.</div>':'')+
     '</article>';
   }).join('');
+}
+
+
+function rdEstado(f,d){
+  if(f.confirmado_em)return 'confirmado';
+  if(f.visualizado_em)return d.exige_confirmacao?'visualizado':'ciente';
+  return 'pendente';
+}
+function rdContar(d,func=''){
+  const lista=(Array.isArray(d.destinatarios)?d.destinatarios:[]).filter(f=>!func||String(f.id)===func);
+  const c={confirmado:0,visualizado:0,ciente:0,pendente:0,lista};
+  for(const f of lista)c[rdEstado(f,d)]++;
+  return c;
+}
+function rdFiltrarStatus(d,c,status){
+  if(status==='arquivado')return d.status==='arquivado';
+  if(d.status!=='ativo')return false;
+  if(status==='pendencias')return c.pendente+c.visualizado>0;
+  if(status==='concluido')return c.lista.length>0&&c.pendente+c.visualizado===0;
+  if(['pendente','visualizado','confirmado'].includes(status))return c[status]>0;
+  return true;
+}
+function rdSelecionarStatus(status){
+  document.getElementById('docs-status-filtro').value=status;renderDocumentos();
+}
+function rdHorario(v){
+  if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?'—':d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
+}
+function renderPainelDocumentos(){
+  const val=id=>document.getElementById(id)?.value||'';
+  const func=val('docs-func-filtro'),status=val('docs-status-filtro'),tipo=val('docs-tipo-filtro'),comp=val('docs-comp-filtro'),busca=val('docs-busca').toLocaleLowerCase('pt-BR').trim();
+  const e=textoDocumento;
+  const tipos={holerite:'Holerite',aviso_ferias:'Aviso de férias',recibo_ferias:'Recibo de férias',atestado:'Atestado',advertencia:'Advertência',outro:'Comunicado / outro'};
+  const base=_docsDados.filter(d=>(!tipo||d.tipo===tipo)&&(!comp||String(d.competencia||'').slice(0,7)===comp)&&(!busca||[d.titulo,d.funcionario_nome,tipos[d.tipo]].join(' ').toLocaleLowerCase('pt-BR').includes(busca))).map(d=>({d,c:rdContar(d,func)})).filter(x=>!func||x.c.lista.length);
+  const ativos=base.filter(x=>x.d.status==='ativo'),arquivados=base.filter(x=>x.d.status==='arquivado');
+  const sum=k=>ativos.reduce((n,x)=>n+x.c[k],0);
+  const cards=[['ativos','Documentos ativos',ativos.length,'documentos'],['pendente','Não visualizados',sum('pendente'),'recebimentos'],['visualizado','Falta confirmar',sum('visualizado'),'recebimentos'],['confirmado','Confirmados',sum('confirmado'),'recebimentos'],['arquivado','Arquivados',arquivados.length,'documentos']];
+  document.getElementById('docs-resumo').innerHTML=cards.map(([key,label,n,unit])=>'<button class="rd-kpi" type="button" aria-pressed="'+(status===key)+'" onclick="rdSelecionarStatus(\''+key+'\')"><small>'+label+'</small><strong>'+n+'</strong><small>'+unit+'</small></button>').join('');
+  const itens=base.filter(x=>rdFiltrarStatus(x.d,x.c,status));
+  if(status==='pendencias')itens.sort((a,b)=>(b.c.pendente+b.c.visualizado)-(a.c.pendente+a.c.visualizado));
+  document.getElementById('docs-contexto').textContent=itens.length+' documento(s) exibido(s). Os indicadores contam recebimentos por destinatário; documentos gerais consideram a equipe atual e os registros de acesso preservados.'+(_docsDados.length>=_docsLimite?' Limite: '+_docsLimite+' documentos mais recentes.':'');
+  const root=document.getElementById('docs-lista');
+  if(!itens.length){root.innerHTML='<div class="empty">Nenhum documento encontrado para os filtros.</div>';return;}
+  const rotulos={confirmado:'Confirmado',visualizado:'Visualizado · falta confirmar',ciente:'Visualizado · sem confirmação obrigatória',pendente:'Não visualizado'};
+  const classes={confirmado:'rd-ok',visualizado:'rd-seen',ciente:'rd-seen',pendente:'rd-wait'};
+  root.innerHTML=itens.map(({d,c})=>{
+    const id=Number(d.id);if(!Number.isSafeInteger(id)||id<=0)return '';
+    const total=c.lista.length,visualizados=c.visualizado+c.ciente,concluidos=c.confirmado+c.ciente;
+    const pct=n=>total?100*n/total:0;
+    const rows=c.lista.slice().sort((a,b)=>['pendente','visualizado','ciente','confirmado'].indexOf(rdEstado(a,d))-['pendente','visualizado','ciente','confirmado'].indexOf(rdEstado(b,d))).map(f=>{
+      const st=rdEstado(f,d);
+      return '<tr><td><strong>'+e(f.nome||'Funcionário')+'</strong>'+(f.ativo===false?' <small>(inativo)</small>':'')+'</td><td><span class="rd-tag '+classes[st]+'">'+rotulos[st]+'</span></td><td>'+rdHorario(f.visualizado_em)+'</td><td>'+rdHorario(f.confirmado_em)+'</td></tr>';
+    }).join('');
+    return '<article class="rd-doc"><div class="rd-head"><div><div class="rd-title">'+e(d.titulo)+'</div><div class="rd-meta">'+e(tipos[d.tipo]||d.tipo)+' · '+(d.abrangencia==='geral'?'Equipe da loja':e(d.funcionario_nome||'Individual'))+' · '+(d.competencia?'Competência '+e(String(d.competencia).replace(/^(\d{4})-(\d{2})$/,'$2/$1'))+' · ':'')+rdHorario(d.publicado_em)+' · '+(d.exige_confirmacao?'Confirmação obrigatória':'Sem confirmação obrigatória')+(d.status==='arquivado'?' · Arquivado':'')+'</div></div><div class="rd-actions"><button class="btn btn-gray btn-sm" onclick="abrirArquivoDocumento('+id+')">Visualizar arquivo</button>'+(d.status==='ativo'?'<button class="btn btn-gray btn-sm" onclick="arquivarDocumento('+id+')">Arquivar</button>':'')+'</div></div>'+
+      '<div class="rd-stats"><div class="rd-stat rd-ok"><strong>'+c.confirmado+'</strong>Confirmaram</div><div class="rd-stat rd-seen"><strong>'+visualizados+'</strong>Visualizaram sem confirmar'+(c.ciente?' · '+c.ciente+' sem exigência':'')+'</div><div class="rd-stat rd-wait"><strong>'+c.pendente+'</strong>Não visualizaram</div></div>'+
+      '<div class="rd-progress" role="img" aria-label="'+concluidos+' de '+total+' recebimentos concluídos"><span style="width:'+pct(c.confirmado)+'%;background:#4c9860"></span><span style="width:'+pct(visualizados)+'%;background:#6494c5"></span><span style="width:'+pct(c.pendente)+'%;background:#e3b36d"></span></div><div class="rd-note">'+concluidos+' de '+total+' concluídos · '+(c.pendente+c.visualizado)+' pendentes'+(d.status==='arquivado'?' (arquivo histórico)':'')+'</div>'+
+      '<details class="rd-details"><summary>Ver destinatários ('+total+')</summary>'+(rows?'<div class="rd-table-wrap"><table class="rd-recipients"><thead><tr><th>Funcionário</th><th>Situação</th><th>Visualizou em</th><th>Confirmou em</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="rd-note">Nenhum destinatário identificado.</p>')+
+      (d.status==='ativo'&&c.pendente+c.visualizado>0?'<button class="btn btn-gray btn-sm" style="margin-top:10px" onclick="rdCopiarPendentes('+id+')">Copiar lembrete de pendências</button>':'')+'</details></article>';
+  }).join('');
+}
+async function rdCopiarPendentes(id){
+  const d=_docsDados.find(x=>Number(x.id)===id);if(!d||d.status!=='ativo')return;
+  const c=rdContar(d,document.getElementById('docs-func-filtro').value);
+  const n=c.pendente+c.visualizado;if(!n)return;
+  const msg='Olá! Há um documento pendente no Portal do RH. Acesse RH > Meus documentos, visualize o arquivo e confirme o recebimento quando solicitado. Obrigado!';
+  try{await navigator.clipboard.writeText(msg);toast('Lembrete copiado. Envie individualmente aos '+n+' destinatário(s) pendente(s).');}catch(_){toast('Não foi possível copiar o lembrete.');}
 }
 
 async function abrirArquivoDocumento(id){
