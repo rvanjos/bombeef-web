@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'lib/multiloja-runtime.js'
+      - 'lib/db-operacional.js'
+      - 'tests/db-operacional.test.js'
       - 'tests/multiloja-runtime-postgres.test.js'
       - 'scripts/provision-multiloja-runtime.js'
       - '.github/workflows/multiloja-postgres.yml'
@@ -32,4 +34,5 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --test tests/db-operacional.test.js
       - run: node tests/multiloja-runtime-postgres.test.js
