@@ -1738,18 +1738,19 @@ module.exports = function (pool, app) {
   r.post('/recuperar/:mes', autoPublish('dre', 'dre_atualizado'), async (req, res) => {
     try {
       const mes = decodeURIComponent(req.params.mes);
+      const lojaId=req.user.lojaId;
       if (await bloquearSeFechado(mes, req.user?.lojaId)) {
         return res.status(423).json({ok:false,erro:'Este mês está fechado. Reabra antes de recuperar/alterar a sessão.',codigo:'DRE_MES_FECHADO'});
       }
       // Busca sessão ou cria nova
       let sessao = await pool.query(
-        `SELECT id, dados_json FROM dre_sessoes WHERE mes_ref=$1 ORDER BY atualizado_em DESC LIMIT 1`, [mes]
+        `SELECT id, dados_json FROM dre_sessoes WHERE mes_ref=$1 AND loja_id=$2 ORDER BY atualizado_em DESC LIMIT 1`, [mes,lojaId]
       );
       let sessaoId;
       if (!sessao.rows.length) {
         const ins = await pool.query(
-          `INSERT INTO dre_sessoes (mes_ref, descricao) VALUES ($1,$2) RETURNING id`,
-          [mes, `Sessão ${mes} — recuperada da tabela`]
+          `INSERT INTO dre_sessoes (mes_ref, descricao,loja_id) VALUES ($1,$2,$3) RETURNING id`,
+          [mes, `Sessão ${mes} — recuperada da tabela`,lojaId]
         );
         sessaoId = ins.rows[0].id;
       } else {
@@ -1757,15 +1758,15 @@ module.exports = function (pool, app) {
       }
       // Busca todos os lançamentos salvos na tabela
       const { rows } = await pool.query(
-        `SELECT * FROM dre_lancamentos WHERE sessao_id=$1 ORDER BY data_lanc ASC, id ASC`,
-        [sessaoId]
+        `SELECT * FROM dre_lancamentos WHERE sessao_id=$1 AND loja_id=$2 ORDER BY data_lanc ASC, id ASC`,
+        [sessaoId,lojaId]
       );
       if (!rows.length) {
         // Tenta por mês sem sessão específica
         const { rows: r2 } = await pool.query(
           `SELECT dl.* FROM dre_lancamentos dl
-           JOIN dre_sessoes ds ON ds.id=dl.sessao_id
-           WHERE dl.mes=$1 ORDER BY dl.data_lanc ASC, dl.id ASC`, [mes]
+           JOIN dre_sessoes ds ON ds.id=dl.sessao_id AND ds.loja_id=dl.loja_id
+           WHERE dl.mes=$1 AND dl.loja_id=$2 ORDER BY dl.data_lanc ASC, dl.id ASC`, [mes,lojaId]
         );
         if (!r2.length) return res.json({ ok: false, erro: 'Nenhum lançamento encontrado na tabela para este mês' });
         rows.push(...r2);
@@ -1787,10 +1788,10 @@ module.exports = function (pool, app) {
         portador: r.portador||'',
       }));
       // Reconstrói e salva o dados_json
-      const dadosJson = { transactions, loadedFiles:[], supplierMem:{}, _recoveredAt: new Date().toISOString() };
+      const dadosJson = { ...(sessao.rows[0]?.dados_json||{}), transactions, _recoveredAt: new Date().toISOString() };
       await pool.query(
-        `UPDATE dre_sessoes SET dados_json=$1, descricao=$2, atualizado_em=NOW() WHERE id=$3`,
-        [JSON.stringify(dadosJson), `Sessão ${mes} — ${transactions.length} lançamentos (recuperado)`, sessaoId]
+        `UPDATE dre_sessoes SET dados_json=$1, descricao=$2, atualizado_em=NOW() WHERE id=$3 AND loja_id=$4`,
+        [JSON.stringify(dadosJson), `Sessão ${mes} — ${transactions.length} lançamentos (recuperado)`, sessaoId,lojaId]
       );
       res.json({ ok: true, sessao_id: sessaoId, total: transactions.length, transactions });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
@@ -1803,10 +1804,10 @@ module.exports = function (pool, app) {
       const { rows } = await pool.query(`
         SELECT dl.*, ds.mes_ref, ds.descricao AS sessao_desc
         FROM dre_lancamentos dl
-        JOIN dre_sessoes ds ON ds.id = dl.sessao_id
-        WHERE dl.mes = $1
+        JOIN dre_sessoes ds ON ds.id = dl.sessao_id AND ds.loja_id=dl.loja_id
+        WHERE dl.mes = $1 AND dl.loja_id=$2
         ORDER BY dl.data_lanc ASC, dl.id ASC
-      `, [mes]);
+      `, [mes,req.user.lojaId]);
       res.json({ ok: true, data: rows, total: rows.length });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
   });

@@ -165,7 +165,8 @@ module.exports = (pool, app) => {
   r.get('/resumo', async (req, res) => {
     const { ini, fim } = req.query;
     try {
-      const where = ini && fim ? `WHERE data_venda BETWEEN '${ini}' AND '${fim}'` : '';
+      const params = ini && fim ? [req.user.lojaId,ini,fim] : [req.user.lojaId];
+      const where = 'WHERE loja_id=$1'+(ini&&fim?' AND data_venda BETWEEN $2::date AND $3::date':'');
       const { rows } = await pool.query(`
         SELECT
           COALESCE(SUM(valor_total),0)            AS fat_total,
@@ -174,13 +175,13 @@ module.exports = (pool, app) => {
           COUNT(DISTINCT data_venda)               AS dias_com_venda,
           COALESCE(AVG(valor_total),0)             AS ticket_medio_item
         FROM vendas_produto ${where}
-      `);
+      `,params);
       const { rows: dias } = await pool.query(`
         SELECT TO_CHAR(data_venda,'YYYY-MM-DD') AS data_venda,
           SUM(valor_total) AS fat_dia, SUM(quantidade) AS qtd_dia
         FROM vendas_produto ${where}
         GROUP BY data_venda ORDER BY fat_dia DESC
-      `);
+      `,params);
       const { rows: top } = await pool.query(`
         SELECT codigo, nome,
           SUM(valor_total) AS fat_total,
@@ -188,19 +189,17 @@ module.exports = (pool, app) => {
           COUNT(DISTINCT data_venda) AS frequencia
         FROM vendas_produto ${where}
         GROUP BY codigo, nome ORDER BY fat_total DESC LIMIT 10
-      `);
+      `,params);
 
       // ── Cruzamento com faturamento_periodos para calcular desconto real ──
       let fat_liquido_pdv = null, desconto_pdv = null;
       try {
-        const fatWhere = ini && fim
-          ? `WHERE tipo_periodo='dia' AND data_inicio BETWEEN '${ini}' AND '${fim}'`
-          : `WHERE tipo_periodo='dia'`;
+        const fatWhere = "WHERE tipo_periodo='dia' AND loja_id=$1"+(ini&&fim?' AND data_inicio BETWEEN $2::date AND $3::date':'');
         const { rows: fatRows } = await pool.query(`
           SELECT COALESCE(SUM(fat_liquido),0) AS fat_liq,
                  COALESCE(SUM(descontos),0)   AS descontos
           FROM faturamento_periodos ${fatWhere}
-        `);
+        `,params);
         if (fatRows.length) {
           fat_liquido_pdv = parseFloat(fatRows[0].fat_liq);
           desconto_pdv    = parseFloat(fatRows[0].descontos);
@@ -224,8 +223,9 @@ module.exports = (pool, app) => {
   r.get('/produtos', async (req, res) => {
     const { ini, fim, ordem = 'fat', sem_taxa = '0', sem_kit = '0', sem_bebida = '0' } = req.query;
     try {
-      const conds = [];
-      if (ini && fim) conds.push(`data_venda BETWEEN '${ini}' AND '${fim}'`);
+      const params = [req.user.lojaId];
+      const conds = ['vp.loja_id=$1'];
+      if (ini && fim) {params.push(ini,fim);conds.push('vp.data_venda BETWEEN $2::date AND $3::date');}
       if (sem_taxa   === '1') conds.push(`LOWER(vp.nome) NOT LIKE '%taxa%'`);
       if (sem_kit    === '1') conds.push(`LOWER(vp.nome) NOT LIKE '%kit%'`);
       if (sem_bebida === '1') conds.push(`LOWER(vp.nome) NOT SIMILAR TO '%(cerveja|heineken|brahma|skol|corona|amstel|budweiser|spaten|stella|sprite|coca|pepsi|agua|suco|refrigerante|vinho|espumante|dose|whisky)%'`);
@@ -254,11 +254,11 @@ module.exports = (pool, app) => {
             ELSE NULL
           END AS margem_pct
         FROM vendas_produto vp
-        LEFT JOIN produtos p ON p.codigo = vp.codigo AND p.ativo = true
+        LEFT JOIN produtos p ON p.codigo = vp.codigo AND p.loja_id=vp.loja_id AND p.ativo = true
         ${where}
         GROUP BY vp.codigo, vp.nome
         ORDER BY ${orderBy}
-      `);
+      `,params);
 
       // Curva ABC por faturamento
       const fatTotal = rows.reduce((s,r)=>s+parseFloat(r.fat_total),0);
@@ -286,7 +286,8 @@ module.exports = (pool, app) => {
   r.get('/por-dia-semana', async (req, res) => {
     const { ini, fim } = req.query;
     try {
-      const where = ini && fim ? `WHERE vp.data_venda BETWEEN '${ini}' AND '${fim}'` : '';
+      const params = ini && fim ? [req.user.lojaId,ini,fim] : [req.user.lojaId];
+      const where = 'WHERE vp.loja_id=$1'+(ini&&fim?' AND vp.data_venda BETWEEN $2::date AND $3::date':'');
       const { rows } = await pool.query(`
         SELECT
           EXTRACT(DOW FROM vp.data_venda)  AS dow,
@@ -301,11 +302,11 @@ module.exports = (pool, app) => {
             ELSE NULL
           END AS margem_pct
         FROM vendas_produto vp
-        LEFT JOIN produtos p ON p.codigo = vp.codigo AND p.ativo = true
+        LEFT JOIN produtos p ON p.codigo = vp.codigo AND p.loja_id=vp.loja_id AND p.ativo = true
         ${where}
         GROUP BY EXTRACT(DOW FROM vp.data_venda)
         ORDER BY EXTRACT(DOW FROM vp.data_venda)
-      `);
+      `,params);
       res.json({ ok: true, data: rows });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
   });
@@ -314,7 +315,11 @@ module.exports = (pool, app) => {
   r.get('/top-por-dia-semana', async (req, res) => {
     const { ini, fim, limite = '5' } = req.query;
     try {
-      const where = ini && fim ? `AND data_venda BETWEEN '${ini}' AND '${fim}'` : '';
+      const params = [req.user.lojaId];
+      if(ini&&fim)params.push(ini,fim);
+      const where = ini&&fim?'AND data_venda BETWEEN $2::date AND $3::date':'';
+      const lim=Number(limite);if(!Number.isSafeInteger(lim)||lim<1||lim>100)return res.status(400).json({ok:false,erro:'Limite inválido'});
+      params.push(lim);
       const { rows } = await pool.query(`
         WITH ranked AS (
           SELECT
@@ -327,12 +332,12 @@ module.exports = (pool, app) => {
               ORDER BY SUM(valor_total) DESC
             ) AS rn
           FROM vendas_produto
-          WHERE 1=1 ${where}
+          WHERE loja_id=$1 ${where}
           GROUP BY EXTRACT(DOW FROM data_venda), codigo, nome
         )
-        SELECT * FROM ranked WHERE rn <= ${parseInt(limite)}
+        SELECT * FROM ranked WHERE rn <= $${params.length}
         ORDER BY dow, rn
-      `);
+      `,params);
       res.json({ ok: true, data: rows });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
   });
@@ -341,7 +346,8 @@ module.exports = (pool, app) => {
   r.get('/por-data', async (req, res) => {
     const { ini, fim } = req.query;
     try {
-      const where = ini && fim ? `WHERE data_venda BETWEEN '${ini}' AND '${fim}'` : '';
+      const params = ini && fim ? [req.user.lojaId,ini,fim] : [req.user.lojaId];
+      const where = 'WHERE loja_id=$1'+(ini&&fim?' AND data_venda BETWEEN $2::date AND $3::date':'');
       const { rows } = await pool.query(`
         SELECT TO_CHAR(data_venda,'YYYY-MM-DD') AS data_venda,
           SUM(valor_total)           AS fat_total,
@@ -350,7 +356,7 @@ module.exports = (pool, app) => {
           EXTRACT(DOW FROM data_venda) AS dow
         FROM vendas_produto ${where}
         GROUP BY data_venda ORDER BY data_venda
-      `);
+      `,params);
       res.json({ ok: true, data: rows });
     } catch(e) { res.status(500).json({ ok: false, erro: e.message }); }
   });
@@ -377,8 +383,8 @@ module.exports = (pool, app) => {
   r.get('/margem-real', async (req, res) => {
     try {
       const { ini, fim, categoria, abc, ordem = 'lucro' } = req.query;
-      const conds = [];
-      const params = [];
+      const conds = ['vp.loja_id=$1'];
+      const params = [req.user.lojaId];
 
       if (ini && fim) {
         params.push(ini, fim);
@@ -466,7 +472,7 @@ module.exports = (pool, app) => {
           MAX(p.tendencia_custo)                                          AS tendencia_custo,
           MAX(p.variacao_custo_pct)                                       AS variacao_ultimo_custo_pct
         FROM vendas_produto vp
-        LEFT JOIN produtos p ON p.codigo = vp.codigo AND p.ativo = true
+        LEFT JOIN produtos p ON p.codigo = vp.codigo AND p.loja_id=vp.loja_id AND p.ativo = true
         ${where}
         GROUP BY vp.codigo, vp.nome, p.categoria, p.curva_abc, p.preco_venda
         ORDER BY ${orderBy}

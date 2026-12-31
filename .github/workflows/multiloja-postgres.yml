@@ -1,0 +1,38 @@
+name: Multi-loja PostgreSQL
+on:
+  pull_request:
+    paths:
+      - 'lib/multiloja-runtime.js'
+      - 'lib/db-operacional.js'
+      - 'tests/db-operacional.test.js'
+      - 'tests/multiloja-runtime-postgres.test.js'
+      - 'scripts/provision-multiloja-runtime.js'
+      - '.github/workflows/multiloja-postgres.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: bb_multiloja_homologacao
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      BB_TEST_DATABASE_URL: postgresql://postgres:test-only@localhost:5432/bb_multiloja_homologacao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --test tests/db-operacional.test.js
+      - run: node tests/multiloja-runtime-postgres.test.js
