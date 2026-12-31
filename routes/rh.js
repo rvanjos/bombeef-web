@@ -20,7 +20,7 @@ const autenticar = require('../middleware/auth');
 const { requireNivel } = autenticar;
 const {carregarEscalas,resolverEscala,iso}=require('../lib/ponto-escala');
 const emailAvisos=require('../lib/rh-email-avisos');
-const {contarPendenciasProprias,garantirDocumentosGerais}=require('../lib/rh-documentos-pendentes');
+const {contarPendenciasProprias,resumirPendenciasProprias,garantirDocumentosGerais}=require('../lib/rh-documentos-pendentes');
 
 module.exports = function (pool, app) {
   const r = express.Router();
@@ -305,8 +305,8 @@ module.exports = function (pool, app) {
   r.get('/documentos/meus-pendentes', async (req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
     try{
-      const total=await contarPendenciasProprias(pool,req.user);
-      res.json({ok:true,total});
+      const resumo=await resumirPendenciasProprias(pool,req.user);
+      res.json({ok:true,...resumo});
     }catch(_){res.status(500).json({ok:false,erro:'Não foi possível consultar seus documentos pendentes.'});}
   });
 
