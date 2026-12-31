@@ -1156,6 +1156,49 @@ module.exports = function(pool) {
         proximas_vigencias:versoes.filter(v=>Number(v.funcionario_id)===id&&iso(v.vigencia_inicio)>cfg.vigencia_inicio).map(v=>iso(v.vigencia_inicio))});
     } catch(e){res.status(e.code?500:400).json({ok:false,erro:e.code?'Não foi possível gerar a prévia':e.message});}
   });
+  r.get('/horarios-especiais',async(req,res)=>{
+    if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Acesso restrito ao administrador'});
+    try{
+      const {rows}=await pool.query(`SELECT e.*,f.nome AS funcionario_nome,u.nome AS usuario_nome
+      FROM ponto_horarios_especiais e LEFT JOIN funcionarios f ON f.id=e.funcionario_id AND f.loja_id=e.loja_id
+      LEFT JOIN usuarios u ON u.id=e.usuario_id WHERE e.loja_id=$1 ORDER BY e.data DESC,e.id DESC`,[req.user.lojaId]);
+      res.json({ok:true,data:rows});
+    }catch(e){res.status(500).json({ok:false,erro:'Não foi possível consultar o calendário especial.'});}
+  });
+  r.post('/horarios-especiais',async(req,res)=>{
+    if(req.user?.perfil!=='admin')return res.status(403).json({ok:false,erro:'Acesso restrito ao administrador'});
+    const b=req.body||{},loja=req.user.lojaId,data=String(b.data||''),tipo=b.tipo,motivo=String(b.motivo||'').trim().slice(0,300);
+    const dt=new Date(data+'T12:00:00Z'),func=b.funcionario_id==null||b.funcionario_id===''?null:Number(b.funcionario_id);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(data)||!Number.isFinite(+dt)||iso(dt)!==data||!['trabalho','feriado','folga'].includes(tipo)||!motivo||func!==null&&(!Number.isSafeInteger(func)||func<=0))
+      return res.status(400).json({ok:false,erro:'Confira data, tipo, funcionário e motivo.'});
+    const min=v=>{if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v))return NaN;return Number(v.slice(0,2))*60+Number(v.slice(3,5));};
+    const entrada=tipo==='trabalho'?String(b.entrada||''):null,saida=tipo==='trabalho'?String(b.saida||''):null,intervalo=tipo==='trabalho'?Number(b.intervalo):0;
+    const jornada=tipo==='trabalho'?min(saida)-min(entrada)-intervalo:0;
+    if(!Number.isInteger(jornada)||jornada<0||tipo==='trabalho'&&(!Number.isInteger(intervalo)||intervalo<0||jornada<=0))
+      return res.status(400).json({ok:false,erro:'Confira horários e intervalo.'});
+    try{
+      if(func!==null){const {rows}=await pool.query('SELECT id FROM funcionarios WHERE loja_id=$1 AND id=$2',[loja,func]);if(!rows.length)return res.status(404).json({ok:false,erro:'Funcionário não encontrado nesta loja.'});}
+      if(Array.isArray(b.equipe)){
+        if(func!==null||!b.equipe.length||b.equipe.length>200||b.equipe.some(x=>!Number.isSafeInteger(x.id)||typeof x.trabalha!=='boolean')||new Set(b.equipe.map(x=>x.id)).size!==b.equipe.length)
+          return res.status(400).json({ok:false,erro:'Seleção de equipe inválida.'});
+        if(tipo!=='trabalho'&&b.equipe.some(x=>x.trabalha))return res.status(400).json({ok:false,erro:'Informe o horário para quem trabalha.'});
+        const c=await pool.connect();
+        try{
+          await c.query('BEGIN');
+          const {rows:fs}=await c.query('SELECT id FROM funcionarios WHERE loja_id=$1 AND ativo=true AND COALESCE(usa_ponto,true) AND NOT COALESCE(freelancer,false)',[loja]);
+          if(fs.length!==b.equipe.length||!fs.every(f=>b.equipe.some(x=>x.id===Number(f.id))))throw Error('A equipe mudou. Atualize a lista.');
+          for(const x of b.equipe){
+            await c.query(`INSERT INTO ponto_horarios_especiais(loja_id,funcionario_id,data,tipo,horario_entrada,horario_saida,intervalo_min,jornada_min,motivo,usuario_id)
+              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[loja,x.id,data,x.trabalha?'trabalho':tipo==='feriado'?'feriado':'folga',x.trabalha?entrada:null,x.trabalha?saida:null,x.trabalha?intervalo:0,x.trabalha?jornada:0,motivo,req.user.id]);
+          }
+          await c.query('COMMIT');return res.json({ok:true});
+        }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+      }
+      await pool.query(`INSERT INTO ponto_horarios_especiais(loja_id,funcionario_id,data,tipo,horario_entrada,horario_saida,intervalo_min,jornada_min,motivo,usuario_id,ativo)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[loja,func,data,tipo,entrada,saida,intervalo,jornada,motivo,req.user.id,b.ativo!==false]);
+      res.json({ok:true});
+    }catch(e){res.status(500).json({ok:false,erro:'Não foi possível salvar o calendário especial.'});}
+  });
   r.get('/escalas/equipe', async (req,res)=>{
     if(!['admin','gestor'].includes(req.user?.perfil))return res.status(403).json({ok:false,erro:'Acesso restrito à gestão'});
     const de=String(req.query.de||''),dt=new Date(de+'T12:00:00Z'),quantidade=Number(req.query.dias||7);
