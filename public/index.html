@@ -425,7 +425,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
 <link rel="stylesheet" href="/css/bom-beef-app.css?v=3">
 <!-- F1-01: Barramento de eventos — distribuição de eventos SSE para iframes -->
 <script src="js/bb-events.js"></script>
-<script src="js/rh-documentos-aviso.js?v=2"></script>
+<script src="js/rh-documentos-aviso.js?v=3"></script>
 <style>
 #page-dashboard .dash-title{font-family:inherit;font-size:24px;font-weight:750;color:var(--text);letter-spacing:-.5px}
 #page-dashboard .dash-header{margin-bottom:14px}
@@ -1123,6 +1123,7 @@ async function trocarLojaAtiva(lojaId){
   const anterior=token(),destino=Number(lojaId);
   if(!anterior||!Number.isSafeInteger(destino)||destino===Number(usuario?.loja?.id))return;
   _trocandoLoja=true;
+  window.BBDocumentosAviso?.limpar();
   $('bb-session-loading').hidden=false;$('bb-session-msg').textContent='Trocando de unidade com segurança...';$('bb-session-retry').hidden=true;$('bb-session-exit').hidden=true;
   pararSSE();
   const sel=$('ph-store');sel.disabled=true;
@@ -1244,10 +1245,13 @@ function entrarNoPortal() {
   broadcastToken();
   setTimeout(broadcastToken, 800);
   setTimeout(broadcastToken, 2500);
-  BBDocumentosAviso.verificar({
+  const identidadeAviso=usuario;
+  window.BBDocumentosAviso?.verificar({
+    ativo:()=>usuario===identidadeAviso&&!!token()&&!_trocandoLoja&&!_saindoSessao&&!lojaEmHomologacao(),
     consultar:()=>apiFetch('/api/rh/documentos/meus-pendentes',{cache:'no-store'}),
     abrir:()=>{
       const frame=$('iframe-rh');
+      if(!frame)return;
       frame.addEventListener('load',broadcastToken,{once:true});
       frame.src=(usuario?.perfil==='admin'?'rh.html':'rh-funcionario.html')+'?aba=documentos';
       showTab('rh');
@@ -1283,6 +1287,7 @@ let _saindoSessao=false;
 async function fazerLogout() {
   if(_saindoSessao)return;
   _saindoSessao=true;
+  window.BBDocumentosAviso?.limpar();
   pararSSE();
   window.BBAjuda?.reset();
   const tk=token();
