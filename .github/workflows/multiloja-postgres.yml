@@ -9,6 +9,10 @@ on:
       - 'server.js'
       - 'lib/migrations/**'
       - 'public/index.html'
+      - 'public/config.html'
+      - 'lib/admin-global.js'
+      - 'routes/auth.js'
+      - 'tests/multiloja-perfis-menu.test.js'
       - 'tests/db-operacional.test.js'
       - 'tests/multiloja-runtime-postgres.test.js'
       - 'scripts/provision-multiloja-runtime.js'
@@ -39,5 +43,5 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
-      - run: node --test tests/db-operacional.test.js tests/tenant-context-cleanup.test.js tests/db-pool.test.js
+      - run: node --test tests/db-operacional.test.js tests/tenant-context-cleanup.test.js tests/db-pool.test.js tests/multiloja-perfis-menu.test.js
       - run: node tests/multiloja-runtime-postgres.test.js
