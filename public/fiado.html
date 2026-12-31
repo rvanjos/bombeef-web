@@ -119,7 +119,32 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);hei
 .fiado-ext-saldos>div{display:grid;gap:3px;padding:8px;border-radius:8px;background:var(--bg)}
 .fiado-ext-saldos span{font-size:11px;color:var(--muted)}#ext-credito{color:var(--green)}
 @media(max-width:700px){#m-extrato button,#m-extrato select,#m-extrato input{min-height:44px}#m-extrato select,#m-extrato input{font-size:16px}}
-</style><style>.fiado-ext-editar{margin-left:8px}@media(max-width:700px){.fiado-ext-editar{min-height:44px}}</style></head>
+</style><style>.fiado-ext-editar{margin-left:8px}@media(max-width:700px){.fiado-ext-editar{min-height:44px}}</style><style>
+#m-venda .venda-itens-head,#m-venda .item-linha{display:grid;grid-template-columns:minmax(0,1fr) 68px 91px 91px 100px 100px 24px;gap:6px;align-items:center}
+#m-venda .venda-itens-head{padding:0 6px;margin-bottom:4px}
+#m-venda .item-linha{padding:6px;background:var(--bg);border-radius:7px;margin-bottom:5px;position:relative}
+#m-venda .item-linha input{width:100%;min-width:0;box-sizing:border-box}
+#m-venda .venda-campo{min-width:0;display:flex;flex-direction:column;gap:3px}
+#m-venda .venda-mini-label{display:none;font-size:10px;font-weight:600;color:var(--muted)}
+#m-venda .venda-custo-item{font-size:12px;font-weight:600;color:#685d53;text-align:right;white-space:nowrap}
+#m-venda .venda-totais{border-top:1px solid var(--border);margin-top:10px;padding-top:10px;display:flex;justify-content:flex-end;gap:20px;flex-wrap:wrap}
+#m-venda .venda-custo-resumo{margin-right:auto;text-align:left}
+@media(max-width:720px){
+ #m-venda .venda-itens-head{display:none}
+ #m-venda .item-linha{grid-template-columns:repeat(3,minmax(0,1fr)) 26px;gap:8px;padding:10px;border:1px solid var(--border)}
+ #m-venda .venda-produto{grid-column:1/4}
+ #m-venda .venda-remover{grid-column:4;grid-row:1}
+ #m-venda .venda-qtd{grid-column:1;grid-row:2}
+ #m-venda .venda-preco{grid-column:2;grid-row:2}
+ #m-venda .venda-custo{grid-column:3;grid-row:2}
+ #m-venda .venda-custo-linha{grid-column:1/3;grid-row:3}
+ #m-venda .venda-total-linha{grid-column:3/5;grid-row:3}
+ #m-venda .venda-mini-label{display:block}
+ #m-venda .venda-custo-item,#m-venda .item-total{text-align:left!important}
+ #m-venda .venda-totais{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #m-venda .venda-custo-resumo{margin-right:0}
+}
+</style></head>
 <body>
 <div class="ph">
   <div class="ph-identity">
@@ -383,15 +408,17 @@ document.addEventListener('DOMContentLoaded',restaurarColunasFiado);
           <button class="btn btn-gray btn-sm" onclick="adicionarItemVenda()">＋ Item</button>
         </div>
         <!-- Cabeçalho itens -->
-        <div style="display:grid;grid-template-columns:1fr 60px 95px 95px 80px 28px;gap:6px;padding:0 6px;margin-bottom:4px">
+        <div class="venda-itens-head">
           <span class="item-label">Código ou Nome do Produto</span>
-          <span class="item-label">Qtd</span><span class="item-label">Vl. Venda</span>
-          <span class="item-label" id="col-custo-label">Vl. Custo</span>
-          <span class="item-label">Total</span><span></span>
+          <span class="item-label">Peso / qtd.</span><span class="item-label">Venda unit.</span>
+          <span class="item-label" id="col-custo-label">Custo unit.</span>
+          <span class="item-label" style="text-align:right">Custo da peça</span><span class="item-label" style="text-align:right">Total venda</span><span></span>
         </div>
         <div id="itens-venda"></div>
+        <div style="font-size:10px;color:var(--muted);padding:2px 6px">Valores unitários por kg ou unidade, conforme cadastro. Custo da peça = quantidade × custo unitário.</div>
         <!-- Totais -->
-        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;display:flex;justify-content:flex-end;gap:20px">
+        <div class="venda-totais">
+          <div class="venda-custo-resumo"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-bottom:2px">Custo total dos itens</div><div class="mono" style="font-size:14px;font-weight:700;color:#685d53" id="venda-custo-total">R$ 0,00</div></div>
           <div style="text-align:right">
             <div style="font-size:10px;color:var(--muted);text-transform:uppercase;margin-bottom:2px">Subtotal</div>
             <div class="mono" style="font-size:14px" id="venda-subtotal">R$ 0,00</div>
@@ -1029,7 +1056,7 @@ function selecionarClienteVenda(c) {
   document.getElementById('vs-desc').textContent   = c.tipo_cliente==='especial'?`${c.desconto_pct||0}%`:c.tipo_cliente==='socio'?'Pelo custo':'—';
   document.getElementById('venda-saldo-box').style.display='flex';
   // Coluna custo
-  document.getElementById('col-custo-label').textContent = c.tipo_cliente==='socio'?'Vl. Custo ⚡':'Vl. Custo';
+  document.getElementById('col-custo-label').textContent = c.tipo_cliente==='socio'?'Custo unit. ⚡':'Custo unit.';
   // Alerta saldo alto
   const alerta = document.getElementById('venda-alerta');
   if (saldo>0) {
@@ -1054,9 +1081,9 @@ async function adicionarItemVenda() {
   const idx = _itemIdx++;
   const div = document.createElement('div');
   div.className='item-linha'; div.id=`item-${idx}`;
-  div.style.cssText='display:grid;grid-template-columns:1fr 60px 95px 95px 80px 28px;gap:6px;align-items:center;padding:6px;background:var(--bg);border-radius:7px;margin-bottom:5px;position:relative';
+  // Layout responsivo definido no CSS.
   div.innerHTML=`
-    <div style="position:relative">
+    <div class="venda-produto" style="position:relative">
       <input class="item-busca" placeholder="🔍 Código ou nome..." data-idx="${idx}"
         oninput="buscarProdutoItem(${idx})" autocomplete="off"
         style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;box-sizing:border-box">
@@ -1065,14 +1092,15 @@ async function adicionarItemVenda() {
       <input type="hidden" class="item-cod" data-idx="${idx}">
       <input type="hidden" class="item-nome" data-idx="${idx}">
     </div>
-    <input class="item-qtd mono" type="number" step="0.001" min="0.001" value="1" data-idx="${idx}" oninput="calcItemVenda(${idx})"
-      style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center">
-    <input class="item-venda mono" type="number" step="0.01" min="0" placeholder="0,00" data-idx="${idx}" oninput="calcItemVenda(${idx})"
-      style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right">
-    <input class="item-custo mono" type="number" step="0.01" min="0" placeholder="0,00" data-idx="${idx}" oninput="calcItemVenda(${idx})"
-      style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right">
-    <span class="item-total mono" style="font-weight:700;font-size:12px;color:var(--red-l);text-align:right" id="it-total-${idx}">R$ 0,00</span>
-    <button onclick="document.getElementById('item-${idx}').remove();calcTotaisVenda()" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:18px;line-height:1">×</button>`;
+    <label class="venda-campo venda-qtd"><span class="venda-mini-label">Peso / qtd.</span><input aria-label="Peso ou quantidade" class="item-qtd mono" type="number" step="0.001" min="0.001" value="1" data-idx="${idx}" oninput="calcItemVenda(${idx})"
+      style="padding:6px 4px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:center"></label>
+    <label class="venda-campo venda-preco"><span class="venda-mini-label">Venda unit.</span><input aria-label="Valor unitário de venda" class="item-venda mono" type="number" step="0.01" min="0" placeholder="0,00" data-idx="${idx}" oninput="calcItemVenda(${idx})"
+      style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right"></label>
+    <label class="venda-campo venda-custo"><span class="venda-mini-label">Custo unit.</span><input aria-label="Custo unitário" class="item-custo mono" type="number" step="0.01" min="0" placeholder="0,00" data-idx="${idx}" oninput="calcItemVenda(${idx})"
+      style="padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right"></label>
+    <div class="venda-campo venda-custo-linha"><span class="venda-mini-label">Custo da peça</span><span class="venda-custo-item mono" id="it-custo-total-${idx}">R$ 0,00</span></div>
+    <div class="venda-campo venda-total-linha"><span class="venda-mini-label">Total venda</span><span class="item-total mono" style="font-weight:700;font-size:12px;color:var(--red-l);text-align:right" id="it-total-${idx}">R$ 0,00</span></div>
+    <button class="venda-remover" aria-label="Remover item" onclick="document.getElementById('item-${idx}').remove();calcTotaisVenda()" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:18px;line-height:1">×</button>`;
   document.getElementById('itens-venda').appendChild(div);
 }
 
@@ -1119,6 +1147,10 @@ function selecionarProdutoItem(idx, p) {
   row.querySelector('.item-nome').value  = p.descricao||'';
   row.querySelector('.item-venda').value = parseFloat(p.preco_venda||0).toFixed(2);
   row.querySelector('.item-custo').value = parseFloat(p.preco_custo||0).toFixed(2);
+  const unidade=String(p.unidade||'').trim();
+  row.querySelector('.item-qtd').title=unidade?'Quantidade em '+unidade:'Peso ou quantidade';
+  row.querySelector('.item-venda').title=unidade?'Venda por '+unidade:'Venda unitária';
+  row.querySelector('.item-custo').title=unidade?'Custo por '+unidade:'Custo unitário';
   const ac = document.getElementById(`item-ac-${idx}`);
   if(ac) ac.style.display='none';
   // Aplica desconto do cliente especial
@@ -1147,7 +1179,7 @@ function calcItemVenda(idx) {
 }
 
 function calcTotaisVenda() {
-  let sub=0, desc=0, tot=0;
+  let sub=0, desc=0, tot=0, custoCentavos=0;
   document.querySelectorAll('#itens-venda .item-linha').forEach(row => {
     const idx = row.id.replace('item-','');
     const qtd   = parseFloat(row.querySelector('.item-qtd')?.value)||1;
@@ -1159,7 +1191,15 @@ function calcTotaisVenda() {
     const vl   = base * qtd * (1 - d/100);
     const s    = venda * qtd;
     sub += s; desc += s - vl; tot += vl;
+    const qtdCusto=Number(row.querySelector('.item-qtd')?.value);
+    const custoLinha=Number.isFinite(qtdCusto)&&qtdCusto>0&&Number.isFinite(custo)&&custo>=0?Math.round((qtdCusto*custo+Number.EPSILON)*100):0;
+    custoCentavos+=custoLinha;
+    const elCusto=document.getElementById(`it-custo-total-${idx}`);
+    if(elCusto)elCusto.textContent=fmt.brl(custoLinha/100);
+    const elTotal=document.getElementById(`it-total-${idx}`);
+    if(elTotal)elTotal.textContent=fmt.brl(vl);
   });
+  document.getElementById('venda-custo-total').textContent=fmt.brl(custoCentavos/100);
   document.getElementById('venda-subtotal').textContent = fmt.brl(sub);
   document.getElementById('venda-desconto').textContent = fmt.brl(desc);
   document.getElementById('venda-total').textContent    = fmt.brl(tot);
