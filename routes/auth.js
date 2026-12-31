@@ -536,6 +536,9 @@ r.put('/usuarios/:id/reativar', autenticar('admin'), async (req, res) => {
     if(!Number.isSafeInteger(lojaId)||lojaId<=0)return res.status(400).json({ok:false,erro:'Loja inválida'});
     try{
       await garantirTabelas();
+      const {rows:alvo}=await pool.query('SELECT codigo FROM lojas WHERE id=$1',[lojaId]);
+      if(!alvo.length)return res.status(404).json({ok:false,erro:'Loja não encontrada'});
+      if(require('../lib/multiloja-homologacao').lojaEmHomologacao(alvo[0].codigo))return res.status(409).json({ok:false,erro:'A unidade permanece em homologação. A auditoria estrutural não autoriza liberação operacional.'});
       const auditoria=await auditarSegurancaMultiloja(pool);
       if(!auditoria.ok)return res.status(409).json({ok:false,erro:'Isolamento ainda pendente. Consulte a auditoria multi-loja.',pendencias:[...auditoria.criticos,...auditoria.avisos]});
       const resultado=await executarComoSistema(async()=>{

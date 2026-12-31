@@ -15,3 +15,11 @@ Valinhos é a unidade legada em produção. Indaiatuba e futuras unidades inicia
 
 ## Regras de publicação
 Mudanças de segurança imediatas podem ser publicadas sem DDL ou alteração de registros; migrações dependem de backup verificado, ambiente de teste, teste negativo e regressão. Nunca desativar Valinhos, restaurar produção ou reatribuir histórico automaticamente. Registrar PR, versão, resultado de testes e pendências; deploy SUCCESS não equivale a teste funcional.
+
+## Etapa 2 — diagnóstico real (31/12/2026)
+- Novo diagnóstico de leitura: papel efetivo do PostgreSQL, RLS ENABLE/FORCE, políticas, tabelas sem loja, índices únicos sem loja e FKs que exigem revisão.
+- Provas de leitura nos módulos centrais, com contexto Valinhos e Indaiatuba, sem retornar dados comerciais: apenas booleanos de RLS, contexto e visibilidade cruzada.
+- Transações READ ONLY, limite de tempo por consulta e logs de metadados. O comando audit:multiloja não saneia dados nem altera políticas automaticamente.
+- A execução em produção é não bloqueante. Um resultado sem cruzamento não comprova isolamento de gravações nem de todas as rotas. Não libera unidades automaticamente.
+- Indaiatuba permanece em homologação; ativação administrativa não contorna a contenção.
+- Próxima ação depende do resultado real: se o papel tiver SUPERUSER/BYPASSRLS, preparar papel de aplicação não privilegiado e testar em ambiente isolado antes de trocar credenciais; revisar rotas, unicidades e referências por loja, sem reatribuir histórico.
