@@ -262,7 +262,7 @@
   function _injetarVisaoMultiloja(usuario) {
     if (!/\/config\.html$/i.test(location.pathname)) return;
     const perfil = usuario?.perfil || _perfilDoToken();
-    if (perfil !== 'admin' || _payloadDoToken().lojaCodigo!=='valinhos' || document.getElementById('bb-multiloja-admin-link')) return;
+    if (perfil !== 'admin' || usuario?.admin_global!==true || _payloadDoToken().lojaCodigo!=='valinhos' || document.getElementById('bb-multiloja-admin-link')) return;
     const btn = document.createElement('button');
     btn.id = 'bb-multiloja-admin-link';
     btn.type = 'button';
