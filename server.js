@@ -474,7 +474,10 @@ app.use('/api/hub',          require('./routes/hub')(pool));               // F1
 app.use('/api/cortes',       require('./routes/cortes')(pool, app));
 app.use('/api/vendas-produto', require('./routes/vendas_produto')(pool, app)); // F2-07
 // ── Rota seed CorteMaster (executa uma vez para popular dados iniciais) ─────
-app.get('/api/admin/seed-cortes', require('./middleware/auth')('admin'), async (req, res) => {
+// Rotas antigas alteram várias tabelas e não constituem operações diárias.
+// Não executar saneamento/seed pelo navegador em instalação multi-loja.
+function bloquearManutencaoLegada(req,res){return res.status(410).json({ok:false,erro:'Manutenção legada desabilitada. Utilize procedimento revisado em ambiente isolado.'});}
+app.get('/api/admin/seed-cortes', require('./middleware/auth')('admin'), bloquearManutencaoLegada, async (req, res) => {
   try {
     // Registros de corte
     const cortes = [
@@ -525,7 +528,7 @@ app.get('/api/admin/seed-cortes', require('./middleware/auth')('admin'), async (
 app.use('/api/admin/backup', require('./routes/backup')(pool));
 
 // Limpa duplicatas de validade — mantém o mais recente por (descricao, data_validade)
-app.get('/api/admin/fix-validade-duplicatas', require('./middleware/auth')('admin'), async (req, res) => {
+app.get('/api/admin/fix-validade-duplicatas', require('./middleware/auth')('admin'), bloquearManutencaoLegada, async (req, res) => {
   try {
     let removidos = 0;
 
@@ -577,7 +580,7 @@ app.get('/api/admin/fix-validade-duplicatas', require('./middleware/auth')('admi
 });
 
 // Limpa sessões duplicadas do DRE — mantém apenas a mais recente por mês
-app.get('/api/admin/fix-dre-sessions', require('./middleware/auth')('admin'), async (req, res) => {
+app.get('/api/admin/fix-dre-sessions', require('./middleware/auth')('admin'), bloquearManutencaoLegada, async (req, res) => {
   try {
     // Encontra meses com múltiplas sessões
     const { rows: dups } = await pool.query(`
@@ -613,7 +616,7 @@ app.get('/api/admin/fix-dre-sessions', require('./middleware/auth')('admin'), as
 });
 
 // Limpa categorias inválidas (ex: "BOLETO PAGO") do supplierMem nas sessões DRE
-app.get('/api/admin/fix-dre-supermem', require('./middleware/auth')('admin'), async (req, res) => {
+app.get('/api/admin/fix-dre-supermem', require('./middleware/auth')('admin'), bloquearManutencaoLegada, async (req, res) => {
   try {
     const { rows } = await pool.query(`SELECT id, mes_ref, dados_json FROM dre_sessoes`);
     let sessoes_limpas = 0, entradas_removidas = 0;
@@ -654,7 +657,7 @@ app.get('/api/admin/fix-dre-supermem', require('./middleware/auth')('admin'), as
 });
 
 // Rota de migration manual — acessa uma vez para renomear colunas legadas
-app.get('/api/admin/fix-kits', require('./middleware/auth')('admin'), async (req, res) => {
+app.get('/api/admin/fix-kits', require('./middleware/auth')('admin'), bloquearManutencaoLegada, async (req, res) => {
   try {
     const results = [];
     const client = await pool.connect();
