@@ -2833,6 +2833,13 @@ function rdSelecionarStatus(status){
 function rdHorario(v){
   if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?'—':d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
 }
+function rdAcaoWhatsApp(d,f,st){
+  if(d.status!=='ativo'||f.ativo!==true||!['pendente','visualizado'].includes(st))return '—';
+  const url=f.whatsapp?.url;
+  if(typeof url!=='string'||!/^https:\/\/wa\.me\/55\d{10,11}\?text=[A-Za-z0-9%!'()*_.~-]+$/.test(url))return '<span class="rd-note">Sem telefone válido</span>';
+  // O link abre somente por ação explícita do administrador; não registra envio.
+  return '<a class="btn btn-sm" style="color:#166534;background:#edf7ef;white-space:nowrap;text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+url+'">WhatsApp</a>';
+}
 function renderPainelDocumentos(){
   const val=id=>document.getElementById(id)?.value||'';
   const func=val('docs-func-filtro'),status=val('docs-status-filtro'),tipo=val('docs-tipo-filtro'),comp=val('docs-comp-filtro'),busca=val('docs-busca').toLocaleLowerCase('pt-BR').trim();
@@ -2856,12 +2863,12 @@ function renderPainelDocumentos(){
     const pct=n=>total?100*n/total:0;
     const rows=c.lista.slice().sort((a,b)=>['pendente','visualizado','ciente','confirmado'].indexOf(rdEstado(a,d))-['pendente','visualizado','ciente','confirmado'].indexOf(rdEstado(b,d))).map(f=>{
       const st=rdEstado(f,d);
-      return '<tr><td><strong>'+e(f.nome||'Funcionário')+'</strong>'+(f.ativo===false?' <small>(inativo)</small>':'')+'</td><td><span class="rd-tag '+classes[st]+'">'+rotulos[st]+'</span></td><td>'+rdHorario(f.visualizado_em)+'</td><td>'+rdHorario(f.confirmado_em)+'</td></tr>';
+      return '<tr><td><strong>'+e(f.nome||'Funcionário')+'</strong>'+(f.ativo===false?' <small>(inativo)</small>':'')+'</td><td><span class="rd-tag '+classes[st]+'">'+rotulos[st]+'</span></td><td>'+rdHorario(f.visualizado_em)+'</td><td>'+rdHorario(f.confirmado_em)+'</td><td>'+rdAcaoWhatsApp(d,f,st)+'</td></tr>';
     }).join('');
     return '<article class="rd-doc"><div class="rd-head"><div><div class="rd-title">'+e(d.titulo)+'</div><div class="rd-meta">'+e(tipos[d.tipo]||d.tipo)+' · '+(d.abrangencia==='geral'?'Equipe da loja':e(d.funcionario_nome||'Individual'))+' · '+(d.competencia?'Competência '+e(String(d.competencia).replace(/^(\d{4})-(\d{2})$/,'$2/$1'))+' · ':'')+rdHorario(d.publicado_em)+' · '+(d.exige_confirmacao?'Confirmação obrigatória':'Sem confirmação obrigatória')+(d.status==='arquivado'?' · Arquivado':'')+'</div></div><div class="rd-actions"><button class="btn btn-gray btn-sm" onclick="abrirArquivoDocumento('+id+')">Visualizar arquivo</button>'+(d.status==='ativo'?'<button class="btn btn-gray btn-sm" onclick="arquivarDocumento('+id+')">Arquivar</button>':'')+'</div></div>'+
       '<div class="rd-stats"><div class="rd-stat rd-ok"><strong>'+c.confirmado+'</strong>Confirmaram</div><div class="rd-stat rd-seen"><strong>'+visualizados+'</strong>Visualizaram sem confirmar'+(c.ciente?' · '+c.ciente+' sem exigência':'')+'</div><div class="rd-stat rd-wait"><strong>'+c.pendente+'</strong>Não visualizaram</div></div>'+
       '<div class="rd-progress" role="img" aria-label="'+concluidos+' de '+total+' recebimentos concluídos"><span style="width:'+pct(c.confirmado)+'%;background:#4c9860"></span><span style="width:'+pct(visualizados)+'%;background:#6494c5"></span><span style="width:'+pct(c.pendente)+'%;background:#e3b36d"></span></div><div class="rd-note">'+concluidos+' de '+total+' concluídos · '+(c.pendente+c.visualizado)+' pendentes'+(d.status==='arquivado'?' (arquivo histórico)':'')+'</div>'+
-      '<details class="rd-details"><summary>Ver destinatários ('+total+')</summary>'+(rows?'<div class="rd-table-wrap"><table class="rd-recipients"><thead><tr><th>Funcionário</th><th>Situação</th><th>Visualizou em</th><th>Confirmou em</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="rd-note">Nenhum destinatário identificado.</p>')+
+      '<details class="rd-details"><summary>Ver destinatários ('+total+')</summary>'+(rows?'<div class="rd-table-wrap"><table class="rd-recipients"><thead><tr><th>Funcionário</th><th>Situação</th><th>Visualizou em</th><th>Confirmou em</th><th>WhatsApp</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="rd-note">Nenhum destinatário identificado.</p>')+
       (d.status==='ativo'&&c.pendente+c.visualizado>0?'<button class="btn btn-gray btn-sm" style="margin-top:10px" onclick="rdCopiarPendentes('+id+')">Copiar lembrete de pendências</button>':'')+'</details></article>';
   }).join('');
 }

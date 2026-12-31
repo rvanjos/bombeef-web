@@ -349,6 +349,7 @@ module.exports = function (pool, app) {
                ${painel ? `(
                  SELECT COALESCE(jsonb_agg(jsonb_build_object(
                    'id',dest.id,'nome',dest.nome,'ativo',dest.ativo,
+                   'telefone',dest.telefone,
                    'visualizado_em',CASE WHEN d.abrangencia='geral' THEN d.recebimentos->(dest.id::text)->>'visualizado_em' ELSE d.visualizado_em::text END,
                    'confirmado_em',CASE WHEN d.abrangencia='geral' THEN d.recebimentos->(dest.id::text)->>'confirmado_em' ELSE d.confirmado_em::text END
                  ) ORDER BY dest.nome,dest.id),'[]'::jsonb)
@@ -376,6 +377,13 @@ module.exports = function (pool, app) {
         ORDER BY d.publicado_em DESC,d.id DESC
         LIMIT 500
       `,params);
+      // O telefone bruto não sai desta consulta. Link somente para pendências ativas.
+      if(painel){
+        const {lembreteDocumentoRH}=require('../lib/comunicacao-whatsapp');
+        for(const d of rows)d.destinatarios=(d.destinatarios||[]).map(({telefone,...dest})=>({
+          ...dest,whatsapp:d.status==='ativo'?lembreteDocumentoRH({telefone,ativo:dest.ativo,visualizado:!!dest.visualizado_em,confirmado:!!dest.confirmado_em,exigeConfirmacao:d.exige_confirmacao}):null
+        }));
+      }
       res.json({ok:true,data:rows,...(painel?{limite:500}: {})});
     }catch(e){res.status(500).json({ok:false,erro:e.message});}
   });
