@@ -321,6 +321,7 @@ module.exports = function (pool, app) {
         if(!f) return res.status(403).json({ok:false,erro:'Usuário não vinculado a funcionário'});
         funcionarioId=f.id;
       }
+      const painel=exibirConfirmacoes&&req.query.painel==='1';
       const params=[funcionarioId,req.user.lojaId];
       const {rows}=await pool.query(`
         SELECT d.id,d.funcionario_id,d.tipo,d.titulo,d.competencia,d.observacao,
@@ -345,6 +346,18 @@ module.exports = function (pool, app) {
                  LEFT JOIN usuarios u ON u.id=CASE WHEN c.usuario_id ~ '^[0-9]{1,10}$' THEN c.usuario_id::bigint END
                )` : "'[]'::jsonb"} AS confirmacoes,
                f.nome AS funcionario_nome,f.cargo,
+               ${painel ? `(
+                 SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                   'id',dest.id,'nome',dest.nome,'ativo',dest.ativo,
+                   'visualizado_em',CASE WHEN d.abrangencia='geral' THEN d.recebimentos->(dest.id::text)->>'visualizado_em' ELSE d.visualizado_em::text END,
+                   'confirmado_em',CASE WHEN d.abrangencia='geral' THEN d.recebimentos->(dest.id::text)->>'confirmado_em' ELSE d.confirmado_em::text END
+                 ) ORDER BY dest.nome,dest.id),'[]'::jsonb)
+                 FROM funcionarios dest
+                 WHERE dest.loja_id=d.loja_id AND (
+                   (d.abrangencia='individual' AND dest.id=d.funcionario_id) OR
+                   (d.abrangencia='geral' AND ((dest.ativo=true AND COALESCE(dest.freelancer,false)=false) OR d.recebimentos ? dest.id::text))
+                 )
+               )` : "'[]'::jsonb"} AS destinatarios,
                CASE
                  WHEN d.abrangencia='geral' AND $1::int IS NULL THEN 'geral'
                  WHEN estado.confirmado_em IS NOT NULL THEN 'confirmado'
@@ -357,13 +370,13 @@ module.exports = function (pool, app) {
           SELECT CASE WHEN d.abrangencia='geral' THEN (d.recebimentos->($1::int::text)->>'visualizado_em')::timestamptz ELSE d.visualizado_em END AS visualizado_em,
                  CASE WHEN d.abrangencia='geral' THEN (d.recebimentos->($1::int::text)->>'confirmado_em')::timestamptz ELSE d.confirmado_em END AS confirmado_em
         ) estado
-        WHERE d.status='ativo'
+        WHERE ${painel ? "d.status IN ('ativo','arquivado')" : "d.status='ativo'"}
           AND (d.abrangencia='geral' OR (f.id IS NOT NULL AND ($1::int IS NULL OR d.funcionario_id=$1)))
           AND d.loja_id=$2
         ORDER BY d.publicado_em DESC,d.id DESC
         LIMIT 500
       `,params);
-      res.json({ok:true,data:rows});
+      res.json({ok:true,data:rows,...(painel?{limite:500}: {})});
     }catch(e){res.status(500).json({ok:false,erro:e.message});}
   });
 
@@ -435,10 +448,10 @@ module.exports = function (pool, app) {
         SELECT d.*,f.usuario_id
         FROM rh_documentos_funcionario d
         LEFT JOIN funcionarios f ON f.id=d.funcionario_id AND f.loja_id=d.loja_id
-        WHERE (d.abrangencia='geral' OR f.id IS NOT NULL) AND d.id=$1 AND d.status='ativo'
+        WHERE (d.abrangencia='geral' OR f.id IS NOT NULL) AND d.id=$1 AND (d.status='ativo' OR ($3::boolean AND d.status='arquivado'))
           AND d.loja_id=$2
         LIMIT 1
-      `,[Number(req.params.id),req.user.lojaId]);
+      `,[Number(req.params.id),req.user.lojaId,gestorRH(req)]);
       const doc=rows[0];
       if(!doc||Number(doc.loja_id)!==Number(req.user.lojaId)) return res.status(404).json({ok:false,erro:'Documento não encontrado'});
       const proprio=!gestorRH(req)?await funcionarioDoUsuario(req.user?.id,req.user?.lojaId):null;
