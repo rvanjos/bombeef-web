@@ -474,7 +474,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
 .bb-session-box h2{font-size:20px;color:#8b0000;margin:0 0 10px}.bb-session-box p{font-size:14px;line-height:1.6}.bb-session-box button,.bb-homologacao button{background:#8b0000;color:white;border:0;border-radius:8px;padding:12px 16px;font:inherit;font-weight:600;cursor:pointer}
 .bb-homologacao{max-width:720px;margin:32px auto;padding:24px;border:1px solid #e5ddd6;background:white;border-radius:14px;line-height:1.6}.bb-homologacao h2{font-size:23px;color:#8b0000;margin:8px 0}.bb-homologacao p{margin:10px 0}.bb-homologacao small{display:block;color:#776a63}
 #scr-portal.bb-homologacao-ativa #pnav,#scr-portal.bb-homologacao-ativa #mob-menu-btn,#scr-portal.bb-homologacao-ativa .bbh-host{display:none!important}
-</style><style>.pnav-tab[data-suspenso="1"]{display:none!important}</style></head>
+</style><style>.pnav-tab[data-suspenso="1"]{display:none!important}</style><style>.bb-fat-subnav{flex:none;display:flex;align-items:center;gap:8px;padding:8px 14px;background:#fff;border-bottom:1px solid #e6e0da}.bb-fat-subnav button{font:inherit;font-weight:600;font-size:12px;padding:8px 14px;border:1px solid #e6e0da;border-radius:7px;background:white;color:#544943;cursor:pointer}.bb-fat-subnav button[aria-current=page]{background:#8b0000;color:white;border-color:#8b0000}.bb-fat-subnav button[hidden]{display:none!important}.bb-fat-subnav+iframe{flex:1;min-height:0}</style></head>
 <body>
 <div id="bb-session-loading" hidden role="status"><div class="bb-session-box"><h2>Bom Beef · Acesso seguro</h2><p id="bb-session-msg">Validando sua sessão...</p><button id="bb-session-retry" hidden onclick="location.reload()">Tentar novamente</button> <button id="bb-session-exit" hidden onclick="fazerLogout()">Sair</button></div></div>
 <script>if(sessionStorage.getItem("bb_token"))document.getElementById("bb-session-loading").hidden=false;</script>
@@ -569,11 +569,11 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
     <button class="pnav-tab" data-suspenso="1" hidden style="display:none" data-label="Agentes" onclick="showTab('agentes')" data-tab="agentes" data-perfil="admin,gestor,financeiro,contabil"><span class="tab-icon">✨</span><span class="tab-label">Agentes</span></button>
     <button class="pnav-tab" data-suspenso="1" hidden style="display:none" data-label="Importações" onclick="showTab('hub')" data-tab="hub"><span class="tab-icon">📥</span><span class="tab-label">Importações</span></button>
 
-    <div class="pnav-section">Financeiro</div>
-    <button class="pnav-tab" data-label="DRE" onclick="showTab('dre')"          data-tab="dre"          data-perfil="admin,financeiro,contabil"><span class="tab-icon">📊</span><span class="tab-label">DRE</span></button>
-    <button class="pnav-tab" data-label="Boletos" onclick="showTab('boletos')"      data-tab="boletos"      data-perfil="*"><span class="tab-icon">📄</span><span class="tab-label">Boletos</span></button>
-    <button class="pnav-tab" data-label="Faturamento" onclick="showTab('faturamento')"  data-tab="faturamento"  data-perfil="admin,gestor,financeiro,contabil"><span class="tab-icon">💰</span><span class="tab-label">Faturamento</span></button>
-    <button class="pnav-tab" data-label="Análise de vendas" onclick="showTab('vendasproduto')" data-tab="vendasproduto" data-perfil="admin,gestor"><span class="tab-icon">📈</span><span class="tab-label">Análise de vendas</span></button>
+    <div class="pnav-section">Operacional</div>
+    <button class="pnav-tab" data-label="Dinheiro no caixa" onclick="showTab('caixa-dinheiro')" data-tab="caixa-dinheiro" data-perfil="admin,gerente_operacional,gestor,caixa,operador"><span class="tab-icon">💵</span><span class="tab-label">Dinheiro no caixa</span></button>
+    <button class="pnav-tab" data-label="Retiradas" onclick="showTab('retiradas')" data-tab="retiradas" data-perfil="gerente_operacional,admin,gestor,operador,caixa,estoque,financeiro,contabil"><span class="tab-icon">💸</span><span class="tab-label">Retiradas</span><span id="nav-badge-retiradas-pend" style="display:none;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;font-size:10px;margin-left:3px;font-weight:700">0</span></button>
+    <button class="pnav-tab" data-label="Fiado" onclick="showTab('fiado')"     data-tab="fiado"     data-perfil="gerente_operacional,admin,gestor,caixa"><span class="tab-icon">💳</span><span class="tab-label">Fiado</span><span id="nav-badge-fiado" style="display:none;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;font-size:10px;margin-left:3px;font-weight:700">0</span></button>
+    <button class="pnav-tab" data-label="Documentação" onclick="showTab('documentacao')" data-tab="documentacao" data-perfil="gerente_operacional,admin,gestor"><span class="tab-icon">📄</span><span class="tab-label">Documentação</span></button>
 
     <div class="pnav-section">Estoque &amp; Compras</div>
     <button class="pnav-tab" data-label="Produtos" onclick="showTab('produtos')"  data-tab="produtos"  data-perfil="gerente_operacional,admin,gestor,estoque"><span class="tab-icon">📦</span><span class="tab-label">Produtos</span></button>
@@ -585,18 +585,18 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
     <div class="pnav-section">Comercial</div>
     <button class="pnav-tab" data-label="Promoções" onclick="showTab('promocoes')" data-tab="promocoes" data-perfil="gerente_operacional,admin,gestor,estoque"><span class="tab-icon">🎯</span><span class="tab-label">Promoções</span></button>
     <button class="pnav-tab" data-label="Kits" onclick="showTab('kits')"      data-tab="kits"      data-perfil="gerente_operacional,admin,gestor,estoque"><span class="tab-icon">🎁</span><span class="tab-label">Kits</span></button>
-    <button class="pnav-tab" data-label="Metas" onclick="showTab('metas')"     data-tab="metas"     data-perfil="gerente_operacional,admin,gestor"><span class="tab-icon">🏆</span><span class="tab-label">Metas</span></button>
+
+
+    <div class="pnav-section">Financeiro</div>
+    <button class="pnav-tab" data-label="DRE" onclick="showTab('dre')"          data-tab="dre"          data-perfil="admin,financeiro,contabil"><span class="tab-icon">📊</span><span class="tab-label">DRE</span></button>
+    <button class="pnav-tab" data-label="Boletos" onclick="showTab('boletos')"      data-tab="boletos"      data-perfil="*"><span class="tab-icon">📄</span><span class="tab-label">Boletos</span></button>
+    <button class="pnav-tab" data-label="Faturamento e Metas" onclick="showTab('faturamento')"  data-tab="faturamento"  data-perfil="admin,gestor,financeiro,contabil,gerente_operacional"><span class="tab-icon">💰</span><span class="tab-label">Faturamento</span></button>
+    <button class="pnav-tab" data-label="Análise de vendas" onclick="showTab('vendasproduto')" data-tab="vendasproduto" data-perfil="admin,gestor"><span class="tab-icon">📈</span><span class="tab-label">Análise de vendas</span></button>
 
     <div class="pnav-section">Pessoas</div>
     <button class="pnav-tab" data-label="RH" onclick="showTab('rh')"          data-tab="rh"          data-perfil="gerente_operacional,admin,gestor,operador,caixa,estoque,financeiro,contabil"><span class="tab-icon">🧑‍💼</span><span class="tab-label">RH</span><span id="nav-badge-rh" style="display:none;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;font-size:10px;margin-left:3px;font-weight:700">0</span></button>
     <button class="pnav-tab" data-label="Ponto" onclick="showTab('ponto')" data-tab="ponto" data-perfil="gerente_operacional,admin,gestor,operador,caixa"><span class="tab-icon">⏱️</span><span class="tab-label">Ponto</span><span id="nav-badge-ponto" style="display:none;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;font-size:10px;margin-left:3px;font-weight:700">0</span></button>
     <button class="pnav-tab" data-label="Minha Conta" onclick="showTab('minha-conta')" data-tab="minha-conta" data-perfil="operador,caixa"><span class="tab-icon">💼</span><span class="tab-label">Minha Conta</span></button>
-
-    <div class="pnav-section">Operacional</div>
-    <button class="pnav-tab" data-label="Dinheiro no caixa" onclick="showTab('caixa-dinheiro')" data-tab="caixa-dinheiro" data-perfil="admin,gerente_operacional,gestor,caixa,operador"><span class="tab-icon">💵</span><span class="tab-label">Dinheiro no caixa</span></button>
-    <button class="pnav-tab" data-label="Retiradas" onclick="showTab('retiradas')" data-tab="retiradas" data-perfil="gerente_operacional,admin,gestor,operador,caixa,estoque,financeiro,contabil"><span class="tab-icon">💸</span><span class="tab-label">Retiradas</span><span id="nav-badge-retiradas-pend" style="display:none;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;font-size:10px;margin-left:3px;font-weight:700">0</span></button>
-    <button class="pnav-tab" data-label="Fiado" onclick="showTab('fiado')"     data-tab="fiado"     data-perfil="gerente_operacional,admin,gestor,caixa"><span class="tab-icon">💳</span><span class="tab-label">Fiado</span><span id="nav-badge-fiado" style="display:none;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;font-size:10px;margin-left:3px;font-weight:700">0</span></button>
-    <button class="pnav-tab" data-label="Documentação" onclick="showTab('documentacao')" data-tab="documentacao" data-perfil="gerente_operacional,admin,gestor"><span class="tab-icon">📄</span><span class="tab-label">Documentação</span></button>
 
     <div class="pnav-section">Administração</div>
     <button class="pnav-tab" data-label="Configurações" onclick="showTab('config')"    data-tab="config"    data-perfil="admin,gestor"><span class="tab-icon">⚙️</span><span class="tab-label">Configurações</span></button>
@@ -960,7 +960,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
     <div class="frame-container" id="frame-vendasproduto">
       <iframe class="module-frame" id="iframe-vendasproduto"  data-src="vendas-produto.html"></iframe>
     </div>
-    <div class="frame-container" id="frame-faturamento">
+    <div class="frame-container" id="frame-faturamento"><nav class="bb-fat-subnav" aria-label="Faturamento e metas"><button type="button" data-fat-sub="faturamento" onclick="showTab('faturamento')" aria-current="page">Faturamento</button><button type="button" data-fat-sub="metas" onclick="showTab('metas')" >Metas</button></nav>
       <iframe class="module-frame" id="iframe-faturamento" data-src="faturamento.html"></iframe>
     </div>
     <div class="frame-container" id="frame-auditoria">
@@ -972,7 +972,7 @@ body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);color:var
     <div class="frame-container" id="frame-fornecedores">
       <iframe class="module-frame" id="iframe-fornecedores" data-src="fornecedores.html"></iframe>
     </div>
-    <div class="frame-container" id="frame-metas">
+    <div class="frame-container" id="frame-metas"><nav class="bb-fat-subnav" aria-label="Faturamento e metas"><button type="button" data-fat-sub="faturamento" onclick="showTab('faturamento')" >Faturamento</button><button type="button" data-fat-sub="metas" onclick="showTab('metas')" aria-current="page">Metas</button></nav>
       <iframe class="module-frame" id="iframe-metas" data-src="gestao-metas.html"></iframe>
     </div>
     <div class="frame-container" id="frame-compras">
@@ -1585,9 +1585,13 @@ $('pnav-search').addEventListener('keydown', e => {
   }
 })();
 
+function podeVerFaturamento(){return ['admin','gestor','financeiro','contabil'].includes(usuario?.perfil);}
+function podeVerMetas(){return ['admin','gestor','gerente_operacional'].includes(usuario?.perfil);}
 window.BBAjudaContexto=function(tab,perfis=[]){
   if(!usuario||_trocandoLoja||_saindoSessao||lojaEmHomologacao())return false;
   if(perfis.length&&!perfis.includes(usuario.perfil))return false;
+  if(tab==='metas')return podeVerMetas();
+  if(tab==='faturamento')return podeVerFaturamento();
   const b=[...document.querySelectorAll('#pnav > .pnav-tab[data-tab]')].find(x=>x.dataset.tab===tab);
   if(!b||b.dataset.bloqueado==='1'||b.dataset.suspenso==='1')return false;
   if(tab==='inicio')return true;
@@ -1607,7 +1611,10 @@ window.BBAjudaAbrirModulo=function(tab,sub){
 };
 function showTab(tab) {
   if (!usuario || _trocandoLoja || _saindoSessao || lojaEmHomologacao()) return;
-  const tabBtn = Array.from(document.querySelectorAll('.pnav-tab[data-tab]')).find(b => b.dataset.tab === tab);
+  if(tab==='faturamento'&&!podeVerFaturamento()){if(!podeVerMetas())return;tab='metas';}
+  if(tab==='metas'&&!podeVerMetas())return;
+  const tabBtn = Array.from(document.querySelectorAll('.pnav-tab[data-tab]')).find(b => b.dataset.tab === (tab==='metas'?'faturamento':tab));
+  document.querySelectorAll('[data-fat-sub]').forEach(b=>{b.hidden=b.dataset.fatSub==='metas'?!podeVerMetas():!podeVerFaturamento();});
   if (tabBtn && (tabBtn.style.display === 'none' || tabBtn.dataset.bloqueado === '1' || tabBtn.dataset.suspenso === '1')) return;
   if (tab === 'inicio' && document.documentElement.classList.contains('bb-app')) tab = 'app-inicio';
   const inicioDiscreto = usuario.perfil !== 'admin' && (tab === 'inicio' || tab === 'app-inicio');
